@@ -14,8 +14,16 @@ var camera: Camera
 var ui_layer: CanvasLayer
 var hud_node: Control
 
+var chest_node: Spatial
+var chest_lid: Spatial
+var chest_light: OmniLight
+var chest_ready = false
+var chest_opened = false
+var chest_anim_t = 0.0
+
 var player_hp = 150
 var player_max_hp = 150
+var bonus_atk = 0
 var wave = 1
 var shield_timer = 0.0
 var action_timer = 0.0
@@ -75,11 +83,26 @@ func load_model(path: String) -> Spatial:
 		return res.instance()
 	return Spatial.new()
 
+func tint_meshes(node: Node, col: Color, emission_col: Color = Color.black, em_energy: float = 0.0):
+	for c in node.get_children():
+		if c is MeshInstance:
+			var mat = SpatialMaterial.new()
+			var tex = load("res://assets/dungeon_texture.png")
+			if tex and "floor" in node.name.to_lower():
+				mat.albedo_texture = tex
+			mat.albedo_color = col
+			if em_energy > 0.0:
+				mat.emission_enabled = true
+				mat.emission = emission_col
+				mat.emission_energy = em_energy
+			c.material_override = mat
+		tint_meshes(c, col, emission_col, em_energy)
+
 func setup_lighting_and_camera():
 	var light = DirectionalLight.new()
-	light.rotation_degrees = Vector3(-55, 35, 0)
-	light.light_color = Color(0.82, 0.85, 0.98)
-	light.light_energy = 0.82
+	light.rotation_degrees = Vector3(-60, 35, 0)
+	light.light_color = Color(0.45, 0.52, 0.78)
+	light.light_energy = 0.45
 	add_child(light)
 
 	camera = Camera.new()
@@ -97,36 +120,64 @@ func build_dungeon_arena():
 	floor_body.add_child(col)
 	add_child(floor_body)
 
+	var dark_floor = Color(0.18, 0.20, 0.26)
+	var dark_wall = Color(0.13, 0.15, 0.20)
+
 	for x in range(-3, 4):
 		for z in range(-3, 4):
 			var tile = load_model("res://assets/floor_tile_large.gltf")
 			tile.translation = Vector3(x * 4.0, 0.0, z * 4.0)
+			tint_meshes(tile, dark_floor)
 			add_child(tile)
 
 	for i in range(-3, 4):
 		var w_top = load_model("res://assets/wall.gltf")
 		w_top.translation = Vector3(i * 4.0, 0.0, -14.0)
+		tint_meshes(w_top, dark_wall)
 		add_child(w_top)
 		var w_bot = load_model("res://assets/wall.gltf")
 		w_bot.translation = Vector3(i * 4.0, 0.0, 14.0)
+		tint_meshes(w_bot, dark_wall)
 		add_child(w_bot)
 		var w_left = load_model("res://assets/wall.gltf")
 		w_left.translation = Vector3(-14.0, 0.0, i * 4.0)
 		w_left.rotation_degrees.y = 90
+		tint_meshes(w_left, dark_wall)
 		add_child(w_left)
 		var w_right = load_model("res://assets/wall.gltf")
 		w_right.translation = Vector3(14.0, 0.0, i * 4.0)
 		w_right.rotation_degrees.y = 90
+		tint_meshes(w_right, dark_wall)
 		add_child(w_right)
 
 	for c in [Vector3(-12, 0, -12), Vector3(12, 0, -12), Vector3(-12, 0, 12), Vector3(12, 0, 12)]:
 		var p = load_model("res://assets/pillar.gltf")
 		p.translation = c
+		tint_meshes(p, Color(0.16, 0.18, 0.24))
 		add_child(p)
 
-	var chest = load_model("res://assets/chest.gltf")
-	chest.translation = Vector3(0, 0, -11.5)
-	add_child(chest)
+	chest_node = load_model("res://assets/chest.gltf")
+	chest_node.translation = Vector3(0, 0, -10.5)
+	chest_node.scale = Vector3(1.15, 1.15, 1.15)
+	add_child(chest_node)
+	chest_lid = find_chest_lid(chest_node)
+
+	chest_light = OmniLight.new()
+	chest_light.translation = Vector3(0, 1.8, -10.5)
+	chest_light.light_color = Color(1.0, 0.75, 0.2)
+	chest_light.light_energy = 0.0
+	chest_light.omni_range = 6.5
+	add_child(chest_light)
+
+func find_chest_lid(node: Node):
+	for c in node.get_children():
+		if "lid" in c.name.to_lower() or "top" in c.name.to_lower():
+			return c
+		var res = find_chest_lid(c)
+		if res != null:
+			return res
+	return null
+
 func make_glow_particles(amount: int, life: float, vel: float, p_size: float) -> CPUParticles:
 	var cp = CPUParticles.new()
 	cp.emitting = false
@@ -154,6 +205,13 @@ func make_glow_particles(amount: int, life: float, vel: float, p_size: float) ->
 func setup_player():
 	player = KinematicBody.new()
 	player.translation = Vector3(0, 0.05, 2.0)
+
+	var torch_light = OmniLight.new()
+	torch_light.translation = Vector3(0, 2.4, 0.5)
+	torch_light.light_color = Color(1.0, 0.78, 0.52)
+	torch_light.light_energy = 1.65
+	torch_light.omni_range = 11.0
+	player.add_child(torch_light)
 
 	player_model = load_model("res://assets/Knight.glb")
 	player_model.scale = Vector3(0.85, 0.85, 0.85)
@@ -283,34 +341,54 @@ func pose_character(skel: Skeleton, swing: float, mode: int):
 			skel.set_bone_pose(i, Transform(Basis(q), Vector3.ZERO))
 
 func spawn_wave(w: int):
+	chest_ready = false
+	chest_opened = false
+	chest_anim_t = 0.0
+	chest_light.light_energy = 0.0
+	if chest_lid:
+		chest_lid.rotation_degrees.x = 0.0
+	else:
+		chest_node.scale = Vector3(1.15, 1.15, 1.15)
+
 	var count = 3 + w
 	for i in range(count):
 		var e_body = KinematicBody.new()
 		var angle = (TAU / count) * i + randf()
 		e_body.translation = Vector3(cos(angle) * 9.0, 0.05, sin(angle) * 9.0)
 
-		var is_mage = (i % 3 == 0)
-		var model_path = "res://assets/Mage.glb" if is_mage else "res://assets/Rogue.glb"
+		var is_boss = (w % 3 == 0 and i == 0)
+		var is_warlock = (i % 3 == 0)
+		var model_path = "res://assets/Mage.glb" if is_warlock else "res://assets/Rogue.glb"
 		var e_model = load_model(model_path)
-		e_model.scale = Vector3(0.8, 0.8, 0.8)
-		e_body.add_child(e_model)
 
+		if is_boss:
+			e_model.scale = Vector3(1.45, 1.45, 1.45)
+			tint_meshes(e_model, Color(0.85, 0.15, 0.15), Color(0.6, 0.05, 0.05), 0.35)
+		elif is_warlock:
+			e_model.scale = Vector3(0.82, 0.82, 0.82)
+			tint_meshes(e_model, Color(0.32, 0.15, 0.45), Color(0.35, 0.1, 0.6), 0.25)
+		else:
+			e_model.scale = Vector3(0.75, 0.75, 0.75)
+			tint_meshes(e_model, Color(0.22, 0.62, 0.22), Color(0.1, 0.35, 0.05), 0.2)
+
+		e_body.add_child(e_model)
 		var e_skel = find_skeleton(e_model)
 		pose_character(e_skel, 0.0, 0)
 
 		var col = CollisionShape.new()
 		var sh = SphereShape.new()
-		sh.radius = 0.55
+		sh.radius = 0.85 if is_boss else 0.55
 		col.shape = sh
 		col.translation.y = 0.6
 		e_body.add_child(col)
 		add_child(e_body)
 
-		var max_hp = 80 + (w * 20)
+		var max_hp = (260 + w * 40) if is_boss else (75 + w * 18)
 		enemies.append({
 			"node": e_body, "model": e_model, "skel": e_skel,
 			"hp": max_hp, "max_hp": max_hp, "atk_cd": 1.2,
-			"speed": 2.4 if is_mage else 3.2, "walk": randf() * 5.0
+			"speed": 2.1 if is_boss else (2.5 if is_warlock else 3.3),
+			"walk": randf() * 5.0, "dmg": 18 if is_boss else 9
 		})
 
 func setup_ui():
@@ -362,6 +440,7 @@ func setup_audio():
 func play_sfx(s_name: String):
 	if sfx_players.has(s_name) and sfx_players[s_name].stream != null:
 		sfx_players[s_name].play()
+
 func _input(event):
 	if event is InputEventScreenTouch:
 		if event.pressed:
@@ -461,7 +540,7 @@ func _process(delta):
 	for e in enemies:
 		var to_p = player.translation - e["node"].translation
 		to_p.y = 0
-		if to_p.length() > 1.4:
+		if to_p.length() > 1.45:
 			e["node"].move_and_slide(to_p.normalized() * e["speed"], Vector3.UP)
 			e["node"].rotation.y = atan2(to_p.x, to_p.z)
 			e["walk"] += delta * 12.0
@@ -473,27 +552,65 @@ func _process(delta):
 			if e["atk_cd"] <= 0.0:
 				e["atk_cd"] = 1.3
 				if shield_timer <= 0.0:
-					player_hp = max(0, player_hp - 10)
-					spawn_dmg_label(player.translation + Vector3(0, 2.0, 0), "-10", Color(1.0, 0.3, 0.3))
+					player_hp = max(0, player_hp - e["dmg"])
+					spawn_dmg_label(player.translation + Vector3(0, 2.0, 0), "-" + str(e["dmg"]), Color(1.0, 0.3, 0.3))
 					if player_hp <= 0:
 						player_hp = player_max_hp
+						bonus_atk = 0
 						wave = 1
 
 	for i in range(dmg_labels.size() - 1, -1, -1):
 		var d = dmg_labels[i]
 		d["life"] -= delta
 		d["world_pos"].y += 1.6 * delta
-		d["label"].rect_position = camera.unproject_position(d["world_pos"]) - Vector2(24, 12)
+		d["label"].rect_position = camera.unproject_position(d["world_pos"]) - Vector2(28, 12)
 		if d["life"] <= 0.0:
 			d["label"].queue_free()
 			dmg_labels.remove(i)
 
-	if enemies.empty():
-		wave += 1
-		player_hp = min(player_max_hp, player_hp + 25)
-		spawn_wave(wave)
+	if enemies.empty() and not chest_ready and not chest_opened:
+		chest_ready = true
+		chest_light.light_energy = 2.8
+		spawn_dmg_label(chest_node.translation + Vector3(0, 2.2, 0), "OPEN CHEST!", Color(1.0, 0.85, 0.2))
+
+	if chest_ready and not chest_opened:
+		chest_light.light_energy = 2.2 + sin(OS.get_ticks_msec() * 0.008) * 1.0
+		if player.translation.distance_to(chest_node.translation) < 2.4:
+			open_dungeon_chest()
+
+	if chest_opened:
+		chest_anim_t += delta
+		if chest_lid:
+			chest_lid.rotation_degrees.x = lerp(chest_lid.rotation_degrees.x, -75.0, delta * 8.0)
+		else:
+			chest_node.scale = Vector3(1.15, 1.15 + sin(min(chest_anim_t * 6.0, PI)) * 0.35, 1.15)
+		if chest_anim_t >= 1.6:
+			wave += 1
+			spawn_wave(wave)
 
 	hud_node.update()
+
+func open_dungeon_chest():
+	chest_opened = true
+	chest_ready = false
+	chest_anim_t = 0.0
+	play_sfx("shield")
+	hit_particles.translation = chest_node.translation + Vector3(0, 1.2, 0)
+	hit_particles.color = Color(1.0, 0.85, 0.15)
+	hit_particles.restart()
+
+	var roll = randi() % 3
+	if roll == 0:
+		player_max_hp += 25
+		player_hp = min(player_max_hp, player_hp + 60)
+		spawn_dmg_label(chest_node.translation + Vector3(0, 2.4, 0), "MAX HP +25!", Color(0.3, 1.0, 0.45))
+	elif roll == 1:
+		bonus_atk += 12
+		player_hp = min(player_max_hp, player_hp + 35)
+		spawn_dmg_label(chest_node.translation + Vector3(0, 2.4, 0), "SWORD ATK +12!", Color(1.0, 0.8, 0.15))
+	else:
+		player_hp = player_max_hp
+		spawn_dmg_label(chest_node.translation + Vector3(0, 2.4, 0), "FULL HEAL!", Color(0.35, 0.9, 1.0))
 
 func trigger_skill(idx: int):
 	if skill_cds[idx] > 0.0:
@@ -505,21 +622,21 @@ func trigger_skill(idx: int):
 		action_timer = 0.28
 		play_sfx("slash")
 		face_nearest_enemy()
-		hit_enemies(3.2, 45)
+		hit_enemies(3.2, 45 + bonus_atk)
 	elif idx == 1:
 		action_max_time = 0.45
 		action_timer = 0.45
 		play_sfx("spin")
 		burst_particles.color = Color(1.0, 0.55, 0.15)
 		burst_particles.restart()
-		hit_enemies(4.6, 85)
+		hit_enemies(4.6, 85 + bonus_atk)
 	elif idx == 2:
 		action_max_time = 0.5
 		action_timer = 0.5
 		play_sfx("nova")
 		burst_particles.color = Color(0.35, 1.0, 0.45)
 		burst_particles.restart()
-		hit_enemies(7.0, 120)
+		hit_enemies(7.0, 120 + bonus_atk)
 	elif idx == 3:
 		action_max_time = 0.4
 		action_timer = 0.4
@@ -566,23 +683,24 @@ func spawn_dmg_label(pos: Vector3, text: String, col: Color):
 	lbl.add_color_override("font_color", col)
 	lbl.rect_scale = Vector2(1.8, 1.8)
 	ui_layer.add_child(lbl)
-	dmg_labels.append({"label": lbl, "world_pos": pos, "life": 0.75})
+	dmg_labels.append({"label": lbl, "world_pos": pos, "life": 0.85})
 
 func _on_hud_draw():
-	hud_node.draw_rect(Rect2(24, 28, 220, 20), Color(0.15, 0.15, 0.15))
+	hud_node.draw_rect(Rect2(24, 28, 220, 20), Color(0.12, 0.12, 0.15))
 	hud_node.draw_rect(Rect2(24, 28, 220 * (float(player_hp) / player_max_hp), 20), Color(0.2, 0.85, 0.35))
 
 	for i in range(4):
 		var r = skill_rects[i]
-		var c = skill_colors[i] if skill_cds[i] <= 0.0 else Color(0.22, 0.22, 0.25)
+		var c = skill_colors[i] if skill_cds[i] <= 0.0 else Color(0.18, 0.18, 0.22)
 		hud_node.draw_rect(r, c)
 		hud_node.draw_rect(r, Color(1, 1, 1, 0.4), false, 2.0)
 
 	for e in enemies:
 		var scr = camera.unproject_position(e["node"].translation + Vector3(0, 2.2, 0))
-		hud_node.draw_rect(Rect2(scr.x - 26, scr.y, 52, 7), Color(0.15, 0.15, 0.15))
+		hud_node.draw_rect(Rect2(scr.x - 26, scr.y, 52, 7), Color(0.12, 0.12, 0.15))
 		hud_node.draw_rect(Rect2(scr.x - 26, scr.y, 52 * (float(e["hp"]) / e["max_hp"]), 7), Color(0.95, 0.85, 0.15))
 
 	if joy_active:
 		hud_node.draw_arc(joy_origin, 55, 0, TAU, 24, Color(1, 1, 1, 0.35), 3.0)
 		hud_node.draw_circle(joy_origin + joy_vec * 55, 22, Color(1, 1, 1, 0.55))
+
