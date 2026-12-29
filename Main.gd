@@ -111,7 +111,7 @@ func setup_player():
 
 	sword_pivot = Spatial.new()
 	sword_pivot.translation = Vector3(-0.62, 0.95, 0.15)
-	var sword = load_model("res://assets/sword_1handed.gltf")
+	var sword = load_model("res://assets/stylized_sword.glb")
 	sword.scale = Vector3(1.35, 1.35, 1.35)
 	sword.translation = Vector3(0.0, 0.0, 0.15)
 	sword.rotation_degrees = Vector3(90, 0, 0)
