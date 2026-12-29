@@ -37,6 +37,8 @@ var joy_vec = Vector2.ZERO
 var joy_touch_idx = -1
 
 var enemies = []
+var projectiles = []
+var pillars = []
 var dmg_labels = []
 var skill_cds = [0.0, 0.0, 0.0, 0.0]
 var skill_max_cds = [0.3, 2.8, 4.5, 6.5]
@@ -87,9 +89,6 @@ func tint_meshes(node: Node, col: Color, emission_col: Color = Color.black, em_e
 	for c in node.get_children():
 		if c is MeshInstance:
 			var mat = SpatialMaterial.new()
-			var tex = load("res://assets/dungeon_texture.png")
-			if tex and "floor" in node.name.to_lower():
-				mat.albedo_texture = tex
 			mat.albedo_color = col
 			if em_energy > 0.0:
 				mat.emission_enabled = true
@@ -120,15 +119,29 @@ func build_dungeon_arena():
 	floor_body.add_child(col)
 	add_child(floor_body)
 
-	var dark_floor = Color(0.18, 0.20, 0.26)
 	var dark_wall = Color(0.13, 0.15, 0.20)
-
 	for x in range(-3, 4):
 		for z in range(-3, 4):
 			var tile = load_model("res://assets/floor_tile_large.gltf")
-			tile.translation = Vector3(x * 4.0, 0.0, z * 4.0)
-			tint_meshes(tile, dark_floor)
+			tile.translation = Vector3(x * 4.0, rand_range(-0.03, 0.02), z * 4.0)
+			tile.rotation_degrees.y = (randi() % 4) * 90
+			var shade = rand_range(0.15, 0.23)
+			var moss = 0.04 if ((x + z) % 2 == 0) else 0.0
+			tint_meshes(tile, Color(shade, shade + 0.02 + moss, shade + 0.08))
 			add_child(tile)
+
+	# Detail batu pecah / ubin relief di lantai agar tidak polos
+	var stone_mat = SpatialMaterial.new()
+	stone_mat.albedo_color = Color(0.11, 0.13, 0.18)
+	for i in range(28):
+		var rock = MeshInstance.new()
+		var rm = CubeMesh.new()
+		rm.size = Vector3(rand_range(0.25, 0.65), rand_range(0.06, 0.14), rand_range(0.25, 0.65))
+		rm.material = stone_mat
+		rock.mesh = rm
+		rock.translation = Vector3(rand_range(-11.5, 11.5), 0.04, rand_range(-11.5, 11.5))
+		rock.rotation_degrees.y = rand_range(0, 360)
+		add_child(rock)
 
 	for i in range(-3, 4):
 		var w_top = load_model("res://assets/wall.gltf")
@@ -150,11 +163,29 @@ func build_dungeon_arena():
 		tint_meshes(w_right, dark_wall)
 		add_child(w_right)
 
-	for c in [Vector3(-12, 0, -12), Vector3(12, 0, -12), Vector3(-12, 0, 12), Vector3(12, 0, 12)]:
+	# Obor dinding bercahaya hangat di dinding utara
+	for tx in [-6.0, 6.0]:
+		var torch = load_model("res://assets/torch_mounted.gltf")
+		torch.translation = Vector3(tx, 2.2, -13.5)
+		add_child(torch)
+		var t_light = OmniLight.new()
+		t_light.translation = Vector3(tx, 2.6, -12.5)
+		t_light.light_color = Color(1.0, 0.58, 0.18)
+		t_light.light_energy = 1.6
+		t_light.omni_range = 8.5
+		add_child(t_light)
+
+	# Pilar sudut & pilar taktis di dalam arena
+	var pillar_spots = [
+		Vector3(-12, 0, -12), Vector3(12, 0, -12), Vector3(-12, 0, 12), Vector3(12, 0, 12),
+		Vector3(-5.5, 0, -4.5), Vector3(5.5, 0, -4.5), Vector3(-5.5, 0, 5.5), Vector3(5.5, 0, 5.5)
+	]
+	for c in pillar_spots:
 		var p = load_model("res://assets/pillar.gltf")
 		p.translation = c
 		tint_meshes(p, Color(0.16, 0.18, 0.24))
 		add_child(p)
+		pillars.append(c)
 
 	chest_node = load_model("res://assets/chest.gltf")
 	chest_node.translation = Vector3(0, 0, -10.5)
@@ -357,9 +388,32 @@ func spawn_wave(w: int):
 		e_body.translation = Vector3(cos(angle) * 9.0, 0.05, sin(angle) * 9.0)
 
 		var is_boss = (w % 3 == 0 and i == 0)
-		var is_warlock = (i % 3 == 0)
+		var is_warlock = (i % 3 == 0 and not is_boss)
 		var model_path = "res://assets/Mage.glb" if is_warlock else "res://assets/Rogue.glb"
 		var e_model = load_model(model_path)
+
+		# Pasang senjata di tangan monster (tongkat sihir untuk Warlock, pedang untuk Goblin/Boss)
+		var w_pivot = Spatial.new()
+		w_pivot.translation = Vector3(-0.55, 0.85, 0.25)
+		var w_mesh = MeshInstance.new()
+		var wm = CubeMesh.new()
+		if is_warlock:
+			wm.size = Vector3(0.1, 0.1, 1.5)
+			var wmat = SpatialMaterial.new()
+			wmat.albedo_color = Color(0.55, 0.2, 0.9)
+			wmat.emission_enabled = true
+			wmat.emission = Color(0.65, 0.2, 1.0)
+			wmat.emission_energy = 0.7
+			wm.material = wmat
+		else:
+			wm.size = Vector3(0.12, 0.06, 1.1)
+			var wmat = SpatialMaterial.new()
+			wmat.albedo_color = Color(0.75, 0.78, 0.82)
+			wm.material = wmat
+		w_mesh.mesh = wm
+		w_mesh.translation.z = 0.45
+		w_pivot.add_child(w_mesh)
+		e_model.add_child(w_pivot)
 
 		if is_boss:
 			e_model.scale = Vector3(1.45, 1.45, 1.45)
@@ -385,9 +439,9 @@ func spawn_wave(w: int):
 
 		var max_hp = (260 + w * 40) if is_boss else (75 + w * 18)
 		enemies.append({
-			"node": e_body, "model": e_model, "skel": e_skel,
-			"hp": max_hp, "max_hp": max_hp, "atk_cd": 1.2,
-			"speed": 2.1 if is_boss else (2.5 if is_warlock else 3.3),
+			"node": e_body, "model": e_model, "skel": e_skel, "wpivot": w_pivot,
+			"hp": max_hp, "max_hp": max_hp, "atk_cd": 1.4, "ranged": is_warlock,
+			"speed": 2.1 if is_boss else (2.3 if is_warlock else 3.3),
 			"walk": randf() * 5.0, "dmg": 18 if is_boss else 9
 		})
 
@@ -416,13 +470,13 @@ func setup_ui():
 		ui_layer.add_child(lbl)
 
 func setup_audio():
-	var sfx_names = ["slash", "spin", "nova", "shield", "hit"]
+	var sfx_names = ["slash", "spin", "nova", "shield", "hit", "hurt"]
 	for s in sfx_names:
 		var p = AudioStreamPlayer.new()
 		var stream = load("res://assets/sfx/" + s + ".wav")
 		if stream:
 			p.stream = stream
-			p.volume_db = -3.0
+			p.volume_db = -2.0
 		add_child(p)
 		sfx_players[s] = p
 
@@ -540,9 +594,11 @@ func _process(delta):
 	for e in enemies:
 		var to_p = player.translation - e["node"].translation
 		to_p.y = 0
-		if to_p.length() > 1.45:
+		var dist = to_p.length()
+		var stop_dist = 6.2 if e["ranged"] else 1.45
+		e["node"].rotation.y = atan2(to_p.x, to_p.z)
+		if dist > stop_dist:
 			e["node"].move_and_slide(to_p.normalized() * e["speed"], Vector3.UP)
-			e["node"].rotation.y = atan2(to_p.x, to_p.z)
 			e["walk"] += delta * 12.0
 			e["model"].translation.y = abs(sin(e["walk"])) * 0.1
 			pose_character(e["skel"], e["walk"], 0)
@@ -550,14 +606,27 @@ func _process(delta):
 			e["model"].translation.y = 0.0
 			e["atk_cd"] -= delta
 			if e["atk_cd"] <= 0.0:
-				e["atk_cd"] = 1.3
-				if shield_timer <= 0.0:
-					player_hp = max(0, player_hp - e["dmg"])
-					spawn_dmg_label(player.translation + Vector3(0, 2.0, 0), "-" + str(e["dmg"]), Color(1.0, 0.3, 0.3))
-					if player_hp <= 0:
-						player_hp = player_max_hp
-						bonus_atk = 0
-						wave = 1
+				if e["ranged"]:
+					e["atk_cd"] = 2.1
+					spawn_magic_bolt(e["node"].translation + Vector3(0, 1.0, 0), to_p.normalized(), e["dmg"])
+				else:
+					e["atk_cd"] = 1.3
+					e["wpivot"].rotation_degrees.x = 55.0
+					hurt_player(e["dmg"])
+			elif e["atk_cd"] < 1.0:
+				e["wpivot"].rotation_degrees.x = 0.0
+
+	for i in range(projectiles.size() - 1, -1, -1):
+		var pr = projectiles[i]
+		pr["life"] -= delta
+		pr["node"].translation += pr["dir"] * 8.2 * delta
+		if pr["node"].translation.distance_to(player.translation + Vector3(0, 0.9, 0)) < 0.95:
+			hurt_player(pr["dmg"])
+			pr["node"].queue_free()
+			projectiles.remove(i)
+		elif pr["life"] <= 0.0:
+			pr["node"].queue_free()
+			projectiles.remove(i)
 
 	for i in range(dmg_labels.size() - 1, -1, -1):
 		var d = dmg_labels[i]
@@ -589,6 +658,34 @@ func _process(delta):
 			spawn_wave(wave)
 
 	hud_node.update()
+
+func spawn_magic_bolt(pos: Vector3, dir: Vector3, dmg: int):
+	var bolt = MeshInstance.new()
+	var sm = SphereMesh.new()
+	sm.radius = 0.28
+	sm.height = 0.56
+	var mat = SpatialMaterial.new()
+	mat.flags_unshaded = true
+	mat.params_blend_mode = SpatialMaterial.BLEND_MODE_ADD
+	mat.albedo_color = Color(0.85, 0.25, 1.0)
+	sm.material = mat
+	bolt.mesh = sm
+	bolt.translation = pos
+	add_child(bolt)
+	projectiles.append({"node": bolt, "dir": dir, "dmg": dmg, "life": 2.4})
+
+func hurt_player(dmg: int):
+	if shield_timer <= 0.0:
+		player_hp = max(0, player_hp - dmg)
+		play_sfx("hurt")
+		spawn_dmg_label(player.translation + Vector3(0, 2.0, 0), "-" + str(dmg), Color(1.0, 0.25, 0.25))
+		if player_hp <= 0:
+			player_hp = player_max_hp
+			bonus_atk = 0
+			wave = 1
+	else:
+		play_sfx("shield")
+		spawn_dmg_label(player.translation + Vector3(0, 2.0, 0), "BLOCK!", Color(0.35, 0.9, 1.0))
 
 func open_dungeon_chest():
 	chest_opened = true
@@ -703,4 +800,3 @@ func _on_hud_draw():
 	if joy_active:
 		hud_node.draw_arc(joy_origin, 55, 0, TAU, 24, Color(1, 1, 1, 0.35), 3.0)
 		hud_node.draw_circle(joy_origin + joy_vec * 55, 22, Color(1, 1, 1, 0.55))
-
