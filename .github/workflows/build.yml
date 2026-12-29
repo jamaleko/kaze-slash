@@ -40,19 +40,19 @@ jobs:
                   w.writeframes(data)
 
           rate = 22050
-          # 1. slash.wav (tebasan tajam)
+          # 1. slash.wav
           s_slash = [(random.uniform(-0.7, 0.7) * (1 - i/(rate*0.18)) + math.sin(2*math.pi*(600 - i*0.08)*i/rate)*0.3*(1 - i/(rate*0.18))) for i in range(int(rate*0.18))]
           save_wav("assets/sfx/slash.wav", s_slash)
 
-          # 2. spin.wav (putaran angin pedang)
+          # 2. spin.wav
           s_spin = [(random.uniform(-0.6, 0.6) * math.sin(math.pi * i/(rate*0.38)) + math.sin(2*math.pi*(320 + math.sin(i*0.02)*140)*i/rate)*0.35) for i in range(int(rate*0.38))]
           save_wav("assets/sfx/spin.wav", s_spin)
 
-          # 3. nova.wav (ledakan energi)
+          # 3. nova.wav
           s_nova = [(random.uniform(-0.8, 0.8) * (1 - i/(rate*0.45)) + math.sin(2*math.pi*(180 - i*0.015)*i/rate)*0.5*(1 - i/(rate*0.45))) for i in range(int(rate*0.45))]
           save_wav("assets/sfx/nova.wav", s_nova)
 
-          # 4. shield.wav (perisai kristal naik)
+          # 4. shield.wav
           s_shield = [(math.sin(2*math.pi*(350 + i*0.06)*i/rate) * 0.45 * (1 - i/(rate*0.32))) for i in range(int(rate*0.32))]
           save_wav("assets/sfx/shield.wav", s_shield)
 
@@ -60,7 +60,11 @@ jobs:
           s_hit = [(math.sin(2*math.pi*(140 - i*0.02)*i/rate) * 0.65 * (1 - i/(rate*0.12))) for i in range(int(rate*0.12))]
           save_wav("assets/sfx/hit.wav", s_hit)
 
-          # 6. bgm.wav (loop melodi dungeon 4 detik)
+          # 6. hurt.wav (Knight kena serangan monster)
+          s_hurt = [(math.sin(2*math.pi*(110 - i*0.018)*i/rate) * 0.75 + random.uniform(-0.35, 0.35)) * (1 - i/(rate*0.22)) for i in range(int(rate*0.22))]
+          save_wav("assets/sfx/hurt.wav", s_hurt)
+
+          # 7. bgm.wav
           notes = [220.0, 261.63, 329.63, 293.66, 220.0, 246.94, 329.63, 196.0]
           s_bgm = []
           step = int(rate * 0.5)
