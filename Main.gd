@@ -110,13 +110,26 @@ func setup_player():
 	pose_character(player_skel, 0.0, 0)
 
 	sword_pivot = Spatial.new()
-	sword_pivot.translation = Vector3(-0.62, 0.95, 0.15)
 	var sword = load_model("res://assets/stylized_sword.glb")
-	sword.scale = Vector3(1.35, 1.35, 1.35)
-	sword.translation = Vector3(0.0, 0.0, 0.15)
+	sword.scale = Vector3(0.65, 0.65, 0.65)
 	sword.rotation_degrees = Vector3(90, 0, 0)
+	sword.translation = Vector3(0.0, 0.0, 0.62)
 	sword_pivot.add_child(sword)
-	player_model.add_child(sword_pivot)
+
+	var attached = false
+	if player_skel != null:
+		for i in range(player_skel.get_bone_count()):
+			var bname = player_skel.get_bone_name(i).to_lower()
+			if "handslot.r" in bname or "hand.r" in bname:
+				var ba = BoneAttachment.new()
+				ba.bone_name = player_skel.get_bone_name(i)
+				player_skel.add_child(ba)
+				ba.add_child(sword_pivot)
+				attached = true
+				break
+	if not attached:
+		sword_pivot.translation = Vector3(-0.68, 0.82, 0.18)
+		player_model.add_child(sword_pivot)
 
 	slash_arc = MeshInstance.new()
 	var cyl = CylinderMesh.new()
@@ -153,6 +166,7 @@ func setup_player():
 	col.translation.y = 0.6
 	player.add_child(col)
 	add_child(player)
+
 
 func apply_sword_style(node: Node):
 	var mat = SpatialMaterial.new()
@@ -310,29 +324,32 @@ func _process(delta):
 		if action_type == 1:
 			slash_arc.visible = true
 			slash_arc.scale = Vector3(1.0, 1.0, 1.0)
-			sword_pivot.rotation_degrees = Vector3(25, lerp(110, -110, prog), 0)
+			sword_pivot.rotation_degrees = Vector3(15, lerp(95, -95, prog), 0)
 			player_model.rotation_degrees.y = lerp(35, -35, prog)
 			pose_character(player_skel, prog, 1)
 		elif action_type == 2:
 			slash_arc.visible = true
 			slash_arc.scale = Vector3(1.65, 1.0, 1.65)
 			player_model.rotation_degrees.y = prog * 720.0
-			sword_pivot.rotation_degrees = Vector3(70, prog * 720.0, 0)
-			pose_character(player_skel, prog, 1)
+			sword_pivot.rotation_degrees = Vector3(0, 0, 0)
+			pose_character(player_skel, 0.5, 1)
 		elif action_type == 3:
 			slash_arc.visible = true
 			slash_arc.scale = Vector3(2.5, 1.0, 2.5)
 			player_model.translation.y = sin(prog * PI) * 0.9
+			sword_pivot.rotation_degrees = Vector3(-45, 0, 0)
 			pose_character(player_skel, prog, 2)
 		elif action_type == 4:
 			slash_arc.visible = false
 			player_model.translation.y = sin(prog * PI) * 0.4
+			sword_pivot.rotation_degrees = Vector3(-20, 0, 0)
 			pose_character(player_skel, prog, 3)
 	else:
 		slash_arc.visible = false
 		player_model.rotation_degrees = Vector3.ZERO
-		sword_pivot.rotation_degrees = Vector3(-15, -20, 0)
+		sword_pivot.rotation_degrees = Vector3(-25, -15, 0)
 		pose_character(player_skel, walk_cycle if is_moving else 0.0, 0)
+
 
 	camera.translation = player.translation + Vector3(0, 12.5, 9.5)
 	camera.look_at(player.translation + Vector3(0, 0.5, -1.0), Vector3.UP)
