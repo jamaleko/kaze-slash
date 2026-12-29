@@ -40,8 +40,9 @@ jobs:
 
       - name: Validate Main.gd with Godot Engine (Line Check)
         run: |
-          godot --editor --quit --path . || true
+          timeout 35s godot --editor --quit --path . || true
           godot --check-only -s Main.gd
+
 
       - name: Configure Debug Keystore
         run: |
