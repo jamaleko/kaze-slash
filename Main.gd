@@ -98,6 +98,7 @@ func build_dungeon_arena():
 	var chest = load_model("res://assets/chest.gltf")
 	chest.translation = Vector3(0, 0, -11.5)
 	add_child(chest)
+	
 func setup_player():
 	player = KinematicBody.new()
 	player.translation = Vector3(0, 0.05, 2.0)
@@ -110,11 +111,12 @@ func setup_player():
 	pose_character(player_skel, 0.0, 0)
 
 	sword_pivot = Spatial.new()
-	sword_pivot.translation = Vector3(0.45, 0.85, 0.1)
+	sword_pivot.translation = Vector3(0.55, 0.85, 0.15)
 	var sword = load_model("res://assets/sword_1handed.gltf")
-	sword.scale = Vector3(1.15, 1.15, 1.15)
-	sword.translation = Vector3(0, 0, 0.25)
-	sword.rotation_degrees = Vector3(75, 0, 0)
+	sword.scale = Vector3(1.4, 1.4, 1.4)
+	sword.translation = Vector3(0.0, 0.0, 0.45)
+	sword.rotation_degrees = Vector3(85, 0, 0)
+	apply_knight_texture(sword)
 	sword_pivot.add_child(sword)
 	player.add_child(sword_pivot)
 
@@ -153,6 +155,17 @@ func setup_player():
 	col.translation.y = 0.6
 	player.add_child(col)
 	add_child(player)
+	
+func apply_knight_texture(node: Node):
+	var tex = load("res://assets/knight_texture.png")
+	if not tex:
+		return
+	var mat = SpatialMaterial.new()
+	mat.albedo_texture = tex
+	for c in node.get_children():
+		if c is MeshInstance:
+			c.material_override = mat
+		apply_knight_texture(c)
 
 func find_skeleton(node: Node):
 	if node is Skeleton:
