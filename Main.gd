@@ -2,9 +2,9 @@ extends Spatial
 
 var player: KinematicBody
 var player_model: Spatial
-var player_anim: AnimationPlayer
+var player_skel: Skeleton
 var sword_pivot: Spatial
-var slash_fx: MeshInstance
+var slash_arc: MeshInstance
 var shield_mesh: MeshInstance
 var camera: Camera
 var ui_layer: CanvasLayer
@@ -12,11 +12,12 @@ var hud_node: Control
 
 var player_hp = 150
 var player_max_hp = 150
-var score = 0
 var wave = 1
 var shield_timer = 0.0
-var slash_timer = 0.0
-var walk_bob = 0.0
+var action_timer = 0.0
+var action_max_time = 0.35
+var action_type = 0
+var walk_cycle = 0.0
 
 var joy_active = false
 var joy_origin = Vector2.ZERO
@@ -26,9 +27,10 @@ var joy_touch_idx = -1
 var enemies = []
 var dmg_labels = []
 var skill_cds = [0.0, 0.0, 0.0, 0.0]
-var skill_max_cds = [0.35, 3.0, 5.0, 7.0]
-var skill_btns = []
+var skill_max_cds = [0.3, 2.8, 4.5, 6.5]
+var skill_rects = []
 var skill_titles = ["SLASH", "SPIN", "NOVA", "SHIELD"]
+var skill_colors = [Color(0.85, 0.35, 0.2), Color(0.95, 0.65, 0.15), Color(0.55, 0.25, 0.9), Color(0.2, 0.65, 0.95)]
 
 func _ready():
 	randomize()
@@ -104,31 +106,32 @@ func setup_player():
 	player_model.scale = Vector3(0.85, 0.85, 0.85)
 	player.add_child(player_model)
 
-	player_anim = find_anim_player(player_model)
-	play_anim_keyword(player_anim, ["idle", "stand"], true)
+	player_skel = find_skeleton(player_model)
+	pose_character(player_skel, 0.0, 0)
 
 	sword_pivot = Spatial.new()
-	sword_pivot.translation = Vector3(0, 0.9, 0)
+	sword_pivot.translation = Vector3(0.45, 0.85, 0.1)
 	var sword = load_model("res://assets/sword_1handed.gltf")
-	sword.translation = Vector3(0.55, 0.0, 0.5)
-	sword.rotation_degrees = Vector3(90, 0, 0)
+	sword.scale = Vector3(1.15, 1.15, 1.15)
+	sword.translation = Vector3(0, 0, 0.25)
+	sword.rotation_degrees = Vector3(75, 0, 0)
 	sword_pivot.add_child(sword)
 	player.add_child(sword_pivot)
 
-	slash_fx = MeshInstance.new()
+	slash_arc = MeshInstance.new()
 	var cyl = CylinderMesh.new()
-	cyl.top_radius = 2.4
-	cyl.bottom_radius = 2.4
-	cyl.height = 0.08
+	cyl.top_radius = 2.6
+	cyl.bottom_radius = 2.6
+	cyl.height = 0.06
 	var fx_mat = SpatialMaterial.new()
 	fx_mat.flags_transparent = true
 	fx_mat.flags_unshaded = true
-	fx_mat.albedo_color = Color(1.0, 0.88, 0.25, 0.55)
+	fx_mat.albedo_color = Color(1.0, 0.85, 0.2, 0.6)
 	cyl.material = fx_mat
-	slash_fx.mesh = cyl
-	slash_fx.translation = Vector3(0, 0.95, 0.4)
-	slash_fx.visible = false
-	player.add_child(slash_fx)
+	slash_arc.mesh = cyl
+	slash_arc.translation = Vector3(0, 0.9, 0.3)
+	slash_arc.visible = false
+	player.add_child(slash_arc)
 
 	shield_mesh = MeshInstance.new()
 	var sp = SphereMesh.new()
@@ -150,29 +153,41 @@ func setup_player():
 	col.translation.y = 0.6
 	player.add_child(col)
 	add_child(player)
-	
-func find_anim_player(node: Node):
-	if node is AnimationPlayer:
+
+func find_skeleton(node: Node):
+	if node is Skeleton:
 		return node
-	for child in node.get_children():
-		var res = find_anim_player(child)
+	for c in node.get_children():
+		var res = find_skeleton(c)
 		if res != null:
 			return res
 	return null
 
-func play_anim_keyword(anim: AnimationPlayer, keywords: Array, loop_anim: bool):
-	if not anim:
+func pose_character(skel: Skeleton, swing: float, mode: int):
+	if skel == null:
 		return
-	var list = anim.get_animation_list()
-	for kw in keywords:
-		for a_name in list:
-			if kw in a_name.to_lower():
-				var a_res = anim.get_animation(a_name)
-				if a_res:
-					a_res.loop = loop_anim
-				if anim.current_animation != a_name or not anim.is_playing():
-					anim.play(a_name)
-				return
+	for i in range(skel.get_bone_count()):
+		var bname = skel.get_bone_name(i).to_lower()
+		var rot = Vector3.ZERO
+		if "upperarm.l" in bname:
+			if mode == 2 or mode == 3:
+				rot = Vector3(-130, 0, -25)
+			else:
+				rot = Vector3(sin(swing) * 35, 0, -68)
+		elif "upperarm.r" in bname:
+			if mode == 1:
+				rot = Vector3(lerp(-110, 80, swing), 0, -35)
+			elif mode == 2 or mode == 3:
+				rot = Vector3(-130, 0, 25)
+			else:
+				rot = Vector3(-sin(swing) * 35 - 20, 0, 62)
+		elif "upperleg.l" in bname:
+			rot = Vector3(-sin(swing) * 40, 0, 0)
+		elif "upperleg.r" in bname:
+			rot = Vector3(sin(swing) * 40, 0, 0)
+		if rot != Vector3.ZERO:
+			var q = Quat(Vector3(deg2rad(rot.x), deg2rad(rot.y), deg2rad(rot.z)))
+			skel.set_bone_pose(i, Transform(Basis(q), Vector3.ZERO))
 
 func spawn_wave(w: int):
 	var count = 3 + w
@@ -187,8 +202,8 @@ func spawn_wave(w: int):
 		e_model.scale = Vector3(0.8, 0.8, 0.8)
 		e_body.add_child(e_model)
 
-		var e_anim = find_anim_player(e_model)
-		play_anim_keyword(e_anim, ["run", "walk", "idle"], true)
+		var e_skel = find_skeleton(e_model)
+		pose_character(e_skel, 0.0, 0)
 
 		var col = CollisionShape.new()
 		var sh = SphereShape.new()
@@ -200,9 +215,9 @@ func spawn_wave(w: int):
 
 		var max_hp = 80 + (w * 20)
 		enemies.append({
-			"node": e_body, "model": e_model, "anim": e_anim,
+			"node": e_body, "model": e_model, "skel": e_skel,
 			"hp": max_hp, "max_hp": max_hp, "atk_cd": 1.2,
-			"speed": 2.4 if is_mage else 3.2, "bob": randf() * 5.0
+			"speed": 2.4 if is_mage else 3.2, "walk": randf() * 5.0
 		})
 
 func setup_ui():
@@ -216,65 +231,97 @@ func setup_ui():
 	ui_layer.add_child(hud_node)
 
 	for i in range(4):
-		var btn = Button.new()
-		btn.text = skill_titles[i]
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.rect_position = Vector2(28 + i * 124, 815)
-		btn.rect_size = Vector2(112, 100)
-		btn.connect("button_down", self, "_on_skill_pressed", [i])
-		ui_layer.add_child(btn)
-		skill_btns.append(btn)
+		var r = Rect2(26 + i * 124, 815, 114, 102)
+		skill_rects.append(r)
+		var lbl = Label.new()
+		lbl.text = skill_titles[i]
+		lbl.align = Label.ALIGN_CENTER
+		lbl.valign = Label.VALIGN_CENTER
+		lbl.rect_position = r.position
+		lbl.rect_size = r.size
+		lbl.rect_scale = Vector2(1.2, 1.2)
+		lbl.rect_size = r.size / 1.2
+		lbl.name = "SkillLbl" + str(i)
+		ui_layer.add_child(lbl)
 func _input(event):
 	if event is InputEventScreenTouch:
-		if event.pressed and event.position.y < 800 and joy_touch_idx == -1:
-			joy_touch_idx = event.index
-			joy_active = true
-			joy_origin = event.position
-			joy_vec = Vector2.ZERO
-		elif not event.pressed and event.index == joy_touch_idx:
-			joy_touch_idx = -1
-			joy_active = false
-			joy_vec = Vector2.ZERO
-	elif event is InputEventScreenDrag and event.index == joy_touch_idx:
-		var diff = event.position - joy_origin
-		joy_vec = diff.clamped(60.0) / 60.0
+		if event.pressed:
+			var hit_skill = false
+			for i in range(4):
+				if skill_rects[i].has_point(event.position):
+					trigger_skill(i)
+					hit_skill = true
+					break
+			if not hit_skill and joy_touch_idx == -1:
+				joy_touch_idx = event.index
+				joy_active = true
+				joy_origin = event.position
+				joy_vec = Vector2.ZERO
+		else:
+			if event.index == joy_touch_idx:
+				joy_touch_idx = -1
+				joy_active = false
+				joy_vec = Vector2.ZERO
+	elif event is InputEventScreenDrag:
+		if event.index == joy_touch_idx:
+			var diff = event.position - joy_origin
+			joy_vec = diff.clamped(60.0) / 60.0
 
 func _process(delta):
 	for i in range(4):
+		var lbl = ui_layer.get_node("SkillLbl" + str(i))
 		if skill_cds[i] > 0.0:
 			skill_cds[i] = max(0.0, skill_cds[i] - delta)
-			skill_btns[i].text = skill_titles[i] + "\n" + str(stepify(skill_cds[i], 0.1)) + "s"
+			lbl.text = skill_titles[i] + "\n" + str(stepify(skill_cds[i], 0.1)) + "s"
 		else:
-			skill_btns[i].text = skill_titles[i]
+			lbl.text = skill_titles[i]
 
 	if shield_timer > 0.0:
 		shield_timer -= delta
 		shield_mesh.visible = shield_timer > 0.0
 
-	if slash_timer > 0.0:
-		slash_timer -= delta
-		slash_fx.visible = true
-		sword_pivot.rotation_degrees.y = lerp(-120, 120, 1.0 - (slash_timer / 0.35))
-		player_model.rotation_degrees.x = 18.0
-	else:
-		slash_fx.visible = false
-		sword_pivot.rotation_degrees.y = -25.0
-		player_model.rotation_degrees.x = 0.0
-
 	var move_dir = Vector3(joy_vec.x, 0, joy_vec.y)
-	if move_dir.length() > 0.12:
+	var is_moving = move_dir.length() > 0.12
+	if is_moving:
 		player.move_and_slide(move_dir * 6.8, Vector3.UP)
 		player.translation.x = clamp(player.translation.x, -12.5, 12.5)
 		player.translation.z = clamp(player.translation.z, -12.5, 12.5)
-		player.rotation.y = atan2(move_dir.x, move_dir.z)
-		walk_bob += delta * 14.0
-		player_model.translation.y = abs(sin(walk_bob)) * 0.14
-		if slash_timer <= 0.0:
-			play_anim_keyword(player_anim, ["run", "walk"], true)
+		if action_timer <= 0.0 or action_type != 1:
+			player.rotation.y = atan2(move_dir.x, move_dir.z)
+		walk_cycle += delta * 14.0
+		player_model.translation.y = abs(sin(walk_cycle)) * 0.12
 	else:
 		player_model.translation.y = 0.0
-		if slash_timer <= 0.0:
-			play_anim_keyword(player_anim, ["idle", "stand"], true)
+
+	if action_timer > 0.0:
+		action_timer -= delta
+		var prog = 1.0 - (action_timer / action_max_time)
+		if action_type == 1:
+			slash_arc.visible = true
+			slash_arc.scale = Vector3(1.0, 1.0, 1.0)
+			sword_pivot.rotation_degrees = Vector3(25, lerp(110, -110, prog), 0)
+			player_model.rotation_degrees.y = lerp(35, -35, prog)
+			pose_character(player_skel, prog, 1)
+		elif action_type == 2:
+			slash_arc.visible = true
+			slash_arc.scale = Vector3(1.65, 1.0, 1.65)
+			player_model.rotation_degrees.y = prog * 720.0
+			sword_pivot.rotation_degrees = Vector3(70, prog * 720.0, 0)
+			pose_character(player_skel, prog, 1)
+		elif action_type == 3:
+			slash_arc.visible = true
+			slash_arc.scale = Vector3(2.5, 1.0, 2.5)
+			player_model.translation.y = sin(prog * PI) * 0.9
+			pose_character(player_skel, prog, 2)
+		elif action_type == 4:
+			slash_arc.visible = false
+			player_model.translation.y = sin(prog * PI) * 0.4
+			pose_character(player_skel, prog, 3)
+	else:
+		slash_arc.visible = false
+		player_model.rotation_degrees = Vector3.ZERO
+		sword_pivot.rotation_degrees = Vector3(-15, -20, 0)
+		pose_character(player_skel, walk_cycle if is_moving else 0.0, 0)
 
 	camera.translation = player.translation + Vector3(0, 12.5, 9.5)
 	camera.look_at(player.translation + Vector3(0, 0.5, -1.0), Vector3.UP)
@@ -285,14 +332,14 @@ func _process(delta):
 		if to_p.length() > 1.4:
 			e["node"].move_and_slide(to_p.normalized() * e["speed"], Vector3.UP)
 			e["node"].rotation.y = atan2(to_p.x, to_p.z)
-			e["bob"] += delta * 12.0
-			e["model"].translation.y = abs(sin(e["bob"])) * 0.12
+			e["walk"] += delta * 12.0
+			e["model"].translation.y = abs(sin(e["walk"])) * 0.1
+			pose_character(e["skel"], e["walk"], 0)
 		else:
 			e["model"].translation.y = 0.0
 			e["atk_cd"] -= delta
 			if e["atk_cd"] <= 0.0:
 				e["atk_cd"] = 1.3
-				play_anim_keyword(e["anim"], ["attack", "slice", "shoot"], false)
 				if shield_timer <= 0.0:
 					player_hp = max(0, player_hp - 10)
 					spawn_dmg_label(player.translation + Vector3(0, 2.0, 0), "-10", Color(1.0, 0.3, 0.3))
@@ -316,27 +363,27 @@ func _process(delta):
 
 	hud_node.update()
 
-func _on_skill_pressed(idx: int):
+func trigger_skill(idx: int):
 	if skill_cds[idx] > 0.0:
 		return
 	skill_cds[idx] = skill_max_cds[idx]
+	action_type = idx + 1
 	if idx == 0:
-		slash_timer = 0.35
-		slash_fx.scale = Vector3(1.0, 1.0, 1.0)
+		action_max_time = 0.28
+		action_timer = 0.28
 		face_nearest_enemy()
-		play_anim_keyword(player_anim, ["attack", "slice", "chop"], false)
 		hit_enemies(3.2, 45)
 	elif idx == 1:
-		slash_timer = 0.45
-		slash_fx.scale = Vector3(1.5, 1.0, 1.5)
-		play_anim_keyword(player_anim, ["spin", "slice", "attack"], false)
-		hit_enemies(4.5, 85)
+		action_max_time = 0.45
+		action_timer = 0.45
+		hit_enemies(4.6, 85)
 	elif idx == 2:
-		slash_timer = 0.45
-		slash_fx.scale = Vector3(2.3, 1.0, 2.3)
-		play_anim_keyword(player_anim, ["cast", "cheer", "attack"], false)
+		action_max_time = 0.5
+		action_timer = 0.5
 		hit_enemies(7.0, 120)
 	elif idx == 3:
+		action_max_time = 0.4
+		action_timer = 0.4
 		shield_timer = 4.5
 		spawn_dmg_label(player.translation + Vector3(0, 2.2, 0), "SHIELD!", Color(0.3, 0.9, 1.0))
 
@@ -359,7 +406,6 @@ func hit_enemies(radius: float, dmg: int):
 			e["hp"] -= dmg
 			spawn_dmg_label(e["node"].translation + Vector3(0, 2.0, 0), str(dmg), Color(1.0, 0.9, 0.15))
 			if e["hp"] <= 0:
-				score += 10
 				e["node"].queue_free()
 				enemies.remove(i)
 
@@ -375,6 +421,12 @@ func _on_hud_draw():
 	hud_node.draw_rect(Rect2(24, 28, 220, 20), Color(0.15, 0.15, 0.15))
 	hud_node.draw_rect(Rect2(24, 28, 220 * (float(player_hp) / player_max_hp), 20), Color(0.2, 0.85, 0.35))
 
+	for i in range(4):
+		var r = skill_rects[i]
+		var c = skill_colors[i] if skill_cds[i] <= 0.0 else Color(0.22, 0.22, 0.25)
+		hud_node.draw_rect(r, c)
+		hud_node.draw_rect(r, Color(1, 1, 1, 0.4), false, 2.0)
+
 	for e in enemies:
 		var scr = camera.unproject_position(e["node"].translation + Vector3(0, 2.2, 0))
 		hud_node.draw_rect(Rect2(scr.x - 26, scr.y, 52, 7), Color(0.15, 0.15, 0.15))
@@ -383,3 +435,4 @@ func _on_hud_draw():
 	if joy_active:
 		hud_node.draw_arc(joy_origin, 55, 0, TAU, 24, Color(1, 1, 1, 0.35), 3.0)
 		hud_node.draw_circle(joy_origin + joy_vec * 55, 22, Color(1, 1, 1, 0.55))
+
