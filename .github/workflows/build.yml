@@ -25,6 +25,53 @@ jobs:
       - name: Generate App Icon
         run: |
           python3 -c 'from PIL import Image, ImageDraw; img = Image.new("RGBA", (192, 192), (24, 30, 48, 255)); d = ImageDraw.Draw(img); d.ellipse([20, 20, 172, 172], fill=(45, 110, 220, 255), outline=(255, 215, 60, 255), width=6); d.polygon([(96, 36), (112, 130), (96, 156), (80, 130)], fill=(240, 245, 255, 255)); d.rectangle([68, 122, 124, 132], fill=(255, 195, 40, 255)); img.save("icon.png")'
+      
+      - name: Generate Sound Effects & BGM
+        run: |
+          mkdir -p assets/sfx
+          cat << 'EOF' > make_sfx.py
+          import wave, struct, math, random
+          def save_wav(path, samples, rate=22050):
+              with wave.open(path, 'w') as w:
+                  w.setnchannels(1)
+                  w.setsampwidth(2)
+                  w.setframerate(rate)
+                  data = b''.join(struct.pack('<h', max(-32767, min(32767, int(s * 32767)))) for s in samples)
+                  w.writeframes(data)
+
+          rate = 22050
+          # 1. slash.wav (tebasan tajam)
+          s_slash = [(random.uniform(-0.7, 0.7) * (1 - i/(rate*0.18)) + math.sin(2*math.pi*(600 - i*0.08)*i/rate)*0.3*(1 - i/(rate*0.18))) for i in range(int(rate*0.18))]
+          save_wav("assets/sfx/slash.wav", s_slash)
+
+          # 2. spin.wav (putaran angin pedang)
+          s_spin = [(random.uniform(-0.6, 0.6) * math.sin(math.pi * i/(rate*0.38)) + math.sin(2*math.pi*(320 + math.sin(i*0.02)*140)*i/rate)*0.35) for i in range(int(rate*0.38))]
+          save_wav("assets/sfx/spin.wav", s_spin)
+
+          # 3. nova.wav (ledakan energi)
+          s_nova = [(random.uniform(-0.8, 0.8) * (1 - i/(rate*0.45)) + math.sin(2*math.pi*(180 - i*0.015)*i/rate)*0.5*(1 - i/(rate*0.45))) for i in range(int(rate*0.45))]
+          save_wav("assets/sfx/nova.wav", s_nova)
+
+          # 4. shield.wav (perisai kristal naik)
+          s_shield = [(math.sin(2*math.pi*(350 + i*0.06)*i/rate) * 0.45 * (1 - i/(rate*0.32))) for i in range(int(rate*0.32))]
+          save_wav("assets/sfx/shield.wav", s_shield)
+
+          # 5. hit.wav (pukulan kena musuh)
+          s_hit = [(math.sin(2*math.pi*(140 - i*0.02)*i/rate) * 0.65 * (1 - i/(rate*0.12))) for i in range(int(rate*0.12))]
+          save_wav("assets/sfx/hit.wav", s_hit)
+
+          # 6. bgm.wav (loop melodi dungeon 4 detik)
+          notes = [220.0, 261.63, 329.63, 293.66, 220.0, 246.94, 329.63, 196.0]
+          s_bgm = []
+          step = int(rate * 0.5)
+          for idx, f in enumerate(notes):
+              for i in range(step):
+                  env = math.exp(-3.0 * i / step)
+                  val = (math.sin(2*math.pi*f*i/rate)*0.14 + math.sin(2*math.pi*(f*0.5)*i/rate)*0.1) * env
+                  s_bgm.append(val)
+          save_wav("assets/sfx/bgm.wav", s_bgm)
+          EOF
+          python3 make_sfx.py
 
       - name: Download Godot 3.5.3 & Export Templates
         env:
