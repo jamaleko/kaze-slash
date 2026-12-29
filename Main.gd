@@ -150,13 +150,13 @@ func setup_player():
 	col.translation.y = 0.6
 	player.add_child(col)
 	add_child(player)
-
-func find_anim_player(node: Node) -> AnimationPlayer:
+	
+func find_anim_player(node: Node):
 	if node is AnimationPlayer:
 		return node
 	for child in node.get_children():
 		var res = find_anim_player(child)
-		if res:
+		if res != null:
 			return res
 	return null
 
