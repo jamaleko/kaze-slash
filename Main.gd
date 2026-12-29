@@ -6,6 +6,10 @@ var player_skel: Skeleton
 var sword_pivot: Spatial
 var slash_arc: MeshInstance
 var shield_mesh: MeshInstance
+var shield_ring: MeshInstance
+var burst_particles: CPUParticles
+var hit_particles: CPUParticles
+var glow_tex: ImageTexture
 var camera: Camera
 var ui_layer: CanvasLayer
 var hud_node: Control
@@ -30,18 +34,40 @@ var skill_cds = [0.0, 0.0, 0.0, 0.0]
 var skill_max_cds = [0.3, 2.8, 4.5, 6.5]
 var skill_rects = []
 var skill_titles = ["SLASH", "SPIN", "NOVA", "SHIELD"]
-var skill_colors = [Color(0.85, 0.35, 0.2), Color(0.95, 0.65, 0.15), Color(0.55, 0.25, 0.9), Color(0.2, 0.65, 0.95)]
+var skill_colors = [Color(0.85, 0.35, 0.2), Color(0.95, 0.65, 0.15), Color(0.25, 0.78, 0.35), Color(0.2, 0.65, 0.95)]
 var sfx_players = {}
 var bgm_player: AudioStreamPlayer
 
 func _ready():
 	randomize()
+	glow_tex = create_star_glow_texture()
 	setup_lighting_and_camera()
 	build_dungeon_arena()
 	setup_player()
 	setup_ui()
 	setup_audio()
 	spawn_wave(wave)
+
+func create_star_glow_texture() -> ImageTexture:
+	var size = 64
+	var img = Image.new()
+	img.create(size, size, false, Image.FORMAT_RGBA8)
+	img.lock()
+	var center = Vector2(size * 0.5, size * 0.5)
+	for y in range(size):
+		for x in range(size):
+			var dx = abs(x - center.x) / (size * 0.5)
+			var dy = abs(y - center.y) / (size * 0.5)
+			var dist = sqrt(dx * dx + dy * dy)
+			var core = pow(max(0.0, 1.0 - dist), 2.4)
+			var cross_h = max(0.0, 1.0 - dy * 5.0) * max(0.0, 1.0 - dx)
+			var cross_v = max(0.0, 1.0 - dx * 5.0) * max(0.0, 1.0 - dy)
+			var alpha = clamp(core + (cross_h + cross_v) * 0.75, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, alpha))
+	img.unlock()
+	var tex = ImageTexture.new()
+	tex.create_from_image(img)
+	return tex
 
 func load_model(path: String) -> Spatial:
 	var res = load(path)
@@ -52,7 +78,8 @@ func load_model(path: String) -> Spatial:
 func setup_lighting_and_camera():
 	var light = DirectionalLight.new()
 	light.rotation_degrees = Vector3(-55, 35, 0)
-	light.light_energy = 1.15
+	light.light_color = Color(0.82, 0.85, 0.98)
+	light.light_energy = 0.82
 	add_child(light)
 
 	camera = Camera.new()
@@ -100,6 +127,30 @@ func build_dungeon_arena():
 	var chest = load_model("res://assets/chest.gltf")
 	chest.translation = Vector3(0, 0, -11.5)
 	add_child(chest)
+func make_glow_particles(amount: int, life: float, vel: float, p_size: float) -> CPUParticles:
+	var cp = CPUParticles.new()
+	cp.emitting = false
+	cp.one_shot = true
+	cp.amount = amount
+	cp.lifetime = life
+	cp.explosiveness = 0.92
+	cp.spread = 180.0
+	cp.gravity = Vector3(0, 1.2, 0)
+	cp.initial_velocity = vel
+	cp.scale_amount = p_size
+	var quad = QuadMesh.new()
+	quad.size = Vector2(0.85, 0.85)
+	var mat = SpatialMaterial.new()
+	mat.flags_transparent = true
+	mat.flags_unshaded = true
+	mat.vertex_color_use_as_albedo = true
+	mat.params_blend_mode = SpatialMaterial.BLEND_MODE_ADD
+	mat.params_billboard_mode = SpatialMaterial.BILLBOARD_ENABLED
+	mat.albedo_texture = glow_tex
+	quad.material = mat
+	cp.mesh = quad
+	return cp
+
 func setup_player():
 	player = KinematicBody.new()
 	player.translation = Vector3(0, 0.05, 2.0)
@@ -134,32 +185,59 @@ func setup_player():
 		player_model.add_child(sword_pivot)
 
 	slash_arc = MeshInstance.new()
-	var cyl = CylinderMesh.new()
-	cyl.top_radius = 2.6
-	cyl.bottom_radius = 2.6
-	cyl.height = 0.06
+	var arc_mesh = CylinderMesh.new()
+	arc_mesh.top_radius = 2.8
+	arc_mesh.bottom_radius = 2.3
+	arc_mesh.height = 0.04
 	var fx_mat = SpatialMaterial.new()
 	fx_mat.flags_transparent = true
 	fx_mat.flags_unshaded = true
-	fx_mat.albedo_color = Color(1.0, 0.65, 0.1, 0.65)
-	cyl.material = fx_mat
-	slash_arc.mesh = cyl
-	slash_arc.translation = Vector3(0, 0.9, 0.3)
+	fx_mat.params_blend_mode = SpatialMaterial.BLEND_MODE_ADD
+	fx_mat.params_cull_mode = SpatialMaterial.CULL_DISABLED
+	fx_mat.albedo_color = Color(1.0, 0.75, 0.2, 0.85)
+	arc_mesh.material = fx_mat
+	slash_arc.mesh = arc_mesh
+	slash_arc.translation = Vector3(0, 0.85, 0.45)
 	slash_arc.visible = false
 	player.add_child(slash_arc)
 
 	shield_mesh = MeshInstance.new()
 	var sp = SphereMesh.new()
-	sp.radius = 1.3
-	sp.height = 2.6
+	sp.radius = 1.45
+	sp.height = 2.8
 	var s_mat = SpatialMaterial.new()
 	s_mat.flags_transparent = true
-	s_mat.albedo_color = Color(0.25, 0.85, 1.0, 0.32)
+	s_mat.flags_unshaded = true
+	s_mat.params_blend_mode = SpatialMaterial.BLEND_MODE_ADD
+	s_mat.albedo_color = Color(0.2, 0.65, 1.0, 0.35)
 	sp.material = s_mat
 	shield_mesh.mesh = sp
-	shield_mesh.translation.y = 1.0
+	shield_mesh.translation.y = 1.05
 	shield_mesh.visible = false
 	player.add_child(shield_mesh)
+
+	shield_ring = MeshInstance.new()
+	var r_mesh = CylinderMesh.new()
+	r_mesh.top_radius = 1.65
+	r_mesh.bottom_radius = 1.65
+	r_mesh.height = 0.04
+	var r_mat = SpatialMaterial.new()
+	r_mat.flags_transparent = true
+	r_mat.flags_unshaded = true
+	r_mat.params_blend_mode = SpatialMaterial.BLEND_MODE_ADD
+	r_mat.albedo_color = Color(0.35, 0.9, 1.0, 0.75)
+	r_mesh.material = r_mat
+	shield_ring.mesh = r_mesh
+	shield_ring.translation.y = 0.08
+	shield_ring.visible = false
+	player.add_child(shield_ring)
+
+	burst_particles = make_glow_particles(28, 0.55, 7.5, 1.3)
+	burst_particles.translation.y = 0.85
+	player.add_child(burst_particles)
+
+	hit_particles = make_glow_particles(18, 0.35, 5.5, 1.0)
+	add_child(hit_particles)
 
 	var col = CollisionShape.new()
 	var sh = SphereShape.new()
@@ -277,14 +355,13 @@ func setup_audio():
 			bgm_stream.loop_mode = AudioStreamSample.LOOP_FORWARD
 			bgm_stream.loop_end = int(22050 * 4.0)
 		bgm_player.stream = bgm_stream
-		bgm_player.volume_db = -10.0
+		bgm_player.volume_db = 0.0
 		add_child(bgm_player)
 		bgm_player.play()
 
 func play_sfx(s_name: String):
 	if sfx_players.has(s_name) and sfx_players[s_name].stream != null:
 		sfx_players[s_name].play()
-
 func _input(event):
 	if event is InputEventScreenTouch:
 		if event.pressed:
@@ -321,6 +398,11 @@ func _process(delta):
 	if shield_timer > 0.0:
 		shield_timer -= delta
 		shield_mesh.visible = shield_timer > 0.0
+		shield_ring.visible = shield_timer > 0.0
+		shield_ring.rotation_degrees.y += 120.0 * delta
+	else:
+		shield_mesh.visible = false
+		shield_ring.visible = false
 
 	var move_dir = Vector3(joy_vec.x, 0, joy_vec.y)
 	var is_moving = move_dir.length() > 0.12
@@ -340,19 +422,25 @@ func _process(delta):
 		var prog = 1.0 - (action_timer / action_max_time)
 		if action_type == 1:
 			slash_arc.visible = true
-			slash_arc.scale = Vector3(1.0, 1.0, 1.0)
+			slash_arc.mesh.material.albedo_color = Color(1.0, 0.78, 0.2, 0.9 * (1.0 - prog))
+			slash_arc.scale = Vector3(1.0 + prog * 0.3, 1.0, 0.55)
+			slash_arc.rotation_degrees = Vector3(0, lerp(70, -70, prog), 15)
 			sword_pivot.rotation_degrees = Vector3(15, lerp(95, -95, prog), 0)
 			player_model.rotation_degrees.y = lerp(35, -35, prog)
 			pose_character(player_skel, prog, 1)
 		elif action_type == 2:
 			slash_arc.visible = true
-			slash_arc.scale = Vector3(1.65, 1.0, 1.65)
+			slash_arc.mesh.material.albedo_color = Color(1.0, 0.45, 0.1, 0.9 * (1.0 - prog * 0.5))
+			slash_arc.scale = Vector3(1.75, 1.0, 1.75)
+			slash_arc.rotation_degrees = Vector3(0, prog * 720.0, 0)
 			player_model.rotation_degrees.y = prog * 720.0
 			sword_pivot.rotation_degrees = Vector3(0, 0, 0)
 			pose_character(player_skel, 0.5, 1)
 		elif action_type == 3:
 			slash_arc.visible = true
-			slash_arc.scale = Vector3(2.5, 1.0, 2.5)
+			slash_arc.mesh.material.albedo_color = Color(0.25, 1.0, 0.45, 0.9 * (1.0 - prog))
+			slash_arc.scale = Vector3(lerp(0.5, 2.7, prog), 1.0, lerp(0.5, 2.7, prog))
+			slash_arc.rotation_degrees = Vector3.ZERO
 			player_model.translation.y = sin(prog * PI) * 0.9
 			sword_pivot.rotation_degrees = Vector3(-45, 0, 0)
 			pose_character(player_skel, prog, 2)
@@ -422,17 +510,23 @@ func trigger_skill(idx: int):
 		action_max_time = 0.45
 		action_timer = 0.45
 		play_sfx("spin")
+		burst_particles.color = Color(1.0, 0.55, 0.15)
+		burst_particles.restart()
 		hit_enemies(4.6, 85)
 	elif idx == 2:
 		action_max_time = 0.5
 		action_timer = 0.5
 		play_sfx("nova")
+		burst_particles.color = Color(0.35, 1.0, 0.45)
+		burst_particles.restart()
 		hit_enemies(7.0, 120)
 	elif idx == 3:
 		action_max_time = 0.4
 		action_timer = 0.4
 		shield_timer = 4.5
 		play_sfx("shield")
+		burst_particles.color = Color(0.3, 0.85, 1.0)
+		burst_particles.restart()
 		spawn_dmg_label(player.translation + Vector3(0, 2.2, 0), "SHIELD!", Color(0.3, 0.9, 1.0))
 
 func face_nearest_enemy():
@@ -449,10 +543,12 @@ func face_nearest_enemy():
 
 func hit_enemies(radius: float, dmg: int):
 	var any_hit = false
+	var last_hit_pos = Vector3.ZERO
 	for i in range(enemies.size() - 1, -1, -1):
 		var e = enemies[i]
 		if e["node"].translation.distance_to(player.translation) <= radius:
 			any_hit = true
+			last_hit_pos = e["node"].translation + Vector3(0, 1.0, 0)
 			e["hp"] -= dmg
 			spawn_dmg_label(e["node"].translation + Vector3(0, 2.0, 0), str(dmg), Color(1.0, 0.9, 0.15))
 			if e["hp"] <= 0:
@@ -460,6 +556,9 @@ func hit_enemies(radius: float, dmg: int):
 				enemies.remove(i)
 	if any_hit:
 		play_sfx("hit")
+		hit_particles.translation = last_hit_pos
+		hit_particles.color = Color(1.0, 0.8, 0.25)
+		hit_particles.restart()
 
 func spawn_dmg_label(pos: Vector3, text: String, col: Color):
 	var lbl = Label.new()
@@ -487,4 +586,3 @@ func _on_hud_draw():
 	if joy_active:
 		hud_node.draw_arc(joy_origin, 55, 0, TAU, 24, Color(1, 1, 1, 0.35), 3.0)
 		hud_node.draw_circle(joy_origin + joy_vec * 55, 22, Color(1, 1, 1, 0.55))
-
