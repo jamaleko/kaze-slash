@@ -175,7 +175,7 @@ func build_dungeon_arena():
 		t_light.omni_range = 8.5
 		add_child(t_light)
 
-	# Pilar sudut & pilar taktis di dalam arena
+	# Pilar sudut & pilar taktis di dalam arena (dengan collision fisik)
 	var pillar_spots = [
 		Vector3(-12, 0, -12), Vector3(12, 0, -12), Vector3(-12, 0, 12), Vector3(12, 0, 12),
 		Vector3(-5.5, 0, -4.5), Vector3(5.5, 0, -4.5), Vector3(-5.5, 0, 5.5), Vector3(5.5, 0, 5.5)
@@ -186,6 +186,17 @@ func build_dungeon_arena():
 		tint_meshes(p, Color(0.16, 0.18, 0.24))
 		add_child(p)
 		pillars.append(c)
+
+		var p_body = StaticBody.new()
+		p_body.translation = c
+		var p_col = CollisionShape.new()
+		var p_cyl = CylinderShape.new()
+		p_cyl.radius = 0.85
+		p_cyl.height = 4.0
+		p_col.shape = p_cyl
+		p_col.translation.y = 2.0
+		p_body.add_child(p_col)
+		add_child(p_body)
 
 	chest_node = load_model("res://assets/chest.gltf")
 	chest_node.translation = Vector3(0, 0, -10.5)
@@ -487,7 +498,7 @@ func setup_audio():
 			bgm_stream.loop_mode = AudioStreamSample.LOOP_FORWARD
 			bgm_stream.loop_end = int(22050 * 4.0)
 		bgm_player.stream = bgm_stream
-		bgm_player.volume_db = 0.0
+		bgm_player.volume_db = 10.0
 		add_child(bgm_player)
 		bgm_player.play()
 
@@ -624,7 +635,7 @@ func _process(delta):
 			hurt_player(pr["dmg"])
 			pr["node"].queue_free()
 			projectiles.remove(i)
-		elif pr["life"] <= 0.0:
+		elif pr["life"] <= 0.0 or hit_pillar(pr["node"].translation):
 			pr["node"].queue_free()
 			projectiles.remove(i)
 
@@ -673,6 +684,12 @@ func spawn_magic_bolt(pos: Vector3, dir: Vector3, dmg: int):
 	bolt.translation = pos
 	add_child(bolt)
 	projectiles.append({"node": bolt, "dir": dir, "dmg": dmg, "life": 2.4})
+
+func hit_pillar(pos: Vector3) -> bool:
+	for c in pillars:
+		if Vector2(pos.x, pos.z).distance_to(Vector2(c.x, c.z)) < 0.9:
+			return true
+	return false
 
 func hurt_player(dmg: int):
 	if shield_timer <= 0.0:
