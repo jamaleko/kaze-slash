@@ -115,7 +115,6 @@ func setup_player():
 	sword.scale = Vector3(1.35, 1.35, 1.35)
 	sword.translation = Vector3(0.0, 0.0, 0.15)
 	sword.rotation_degrees = Vector3(90, 0, 0)
-	apply_sword_style(sword)
 	sword_pivot.add_child(sword)
 	player_model.add_child(sword_pivot)
 
