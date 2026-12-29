@@ -13,6 +13,16 @@ var glow_tex: ImageTexture
 var camera: Camera
 var ui_layer: CanvasLayer
 var hud_node: Control
+var stage_banner: Label
+var stage_sub: Label
+var fade_rect: ColorRect
+
+var map_root: Spatial
+var gate_barrier: MeshInstance
+var gate_glow: MeshInstance
+var gate_open = false
+var transitioning = false
+var fade_alpha = 0.0
 
 var chest_node: Spatial
 var chest_lid: Spatial
@@ -24,12 +34,13 @@ var chest_anim_t = 0.0
 var player_hp = 150
 var player_max_hp = 150
 var bonus_atk = 0
-var wave = 1
+var stage_num = 1
 var shield_timer = 0.0
 var action_timer = 0.0
 var action_max_time = 0.35
 var action_type = 0
 var walk_cycle = 0.0
+var banner_timer = 0.0
 
 var joy_active = false
 var joy_origin = Vector2.ZERO
@@ -52,11 +63,10 @@ func _ready():
 	randomize()
 	glow_tex = create_star_glow_texture()
 	setup_lighting_and_camera()
-	build_dungeon_arena()
 	setup_player()
 	setup_ui()
 	setup_audio()
-	spawn_wave(wave)
+	load_stage(1)
 
 func create_star_glow_texture() -> ImageTexture:
 	var size = 64
@@ -108,83 +118,165 @@ func setup_lighting_and_camera():
 	camera.projection = Camera.PROJECTION_PERSPECTIVE
 	camera.fov = 46.0
 	add_child(camera)
+func load_stage(s_num: int):
+	stage_num = s_num
+	gate_open = false
+	chest_ready = false
+	chest_opened = false
+	chest_anim_t = 0.0
+	pillars.clear()
 
-func build_dungeon_arena():
+	for pr in projectiles:
+		pr["node"].queue_free()
+	projectiles.clear()
+
+	if map_root != null:
+		map_root.queue_free()
+	map_root = Spatial.new()
+	add_child(map_root)
+
+	var biome_idx = ((s_num - 1) % 3) + 1
+	var floor_base = Color(0.17, 0.19, 0.25)
+	var wall_col = Color(0.13, 0.15, 0.20)
+	var torch_col = Color(1.0, 0.58, 0.18)
+	var b_name = "STAGE " + str(s_num) + " - RUIN CRYPT"
+
+	if biome_idx == 2:
+		floor_base = Color(0.11, 0.22, 0.16)
+		wall_col = Color(0.09, 0.17, 0.12)
+		torch_col = Color(0.3, 1.0, 0.45)
+		b_name = "STAGE " + str(s_num) + " - CURSED SWAMP"
+	elif biome_idx == 3:
+		floor_base = Color(0.24, 0.11, 0.12)
+		wall_col = Color(0.18, 0.08, 0.09)
+		torch_col = Color(1.0, 0.25, 0.12)
+		b_name = "STAGE " + str(s_num) + " - INFERNAL THRONE"
+
+	stage_banner.text = b_name
+	stage_sub.text = "Defeat all monsters to unlock the Northern Gate"
+	banner_timer = 3.2
+
 	var floor_body = StaticBody.new()
 	var col = CollisionShape.new()
 	var box = BoxShape.new()
-	box.extents = Vector3(14, 0.2, 14)
+	box.extents = Vector3(14, 0.2, 16)
 	col.shape = box
 	col.translation.y = -0.2
 	floor_body.add_child(col)
-	add_child(floor_body)
+	map_root.add_child(floor_body)
 
-	var dark_wall = Color(0.13, 0.15, 0.20)
 	for x in range(-3, 4):
-		for z in range(-3, 4):
+		for z in range(-4, 4):
 			var tile = load_model("res://assets/floor_tile_large.gltf")
 			tile.translation = Vector3(x * 4.0, rand_range(-0.03, 0.02), z * 4.0)
 			tile.rotation_degrees.y = (randi() % 4) * 90
-			var shade = rand_range(0.15, 0.23)
-			var moss = 0.04 if ((x + z) % 2 == 0) else 0.0
-			tint_meshes(tile, Color(shade, shade + 0.02 + moss, shade + 0.08))
-			add_child(tile)
+			var v = rand_range(-0.03, 0.04)
+			tint_meshes(tile, Color(floor_base.r + v, floor_base.g + v, floor_base.b + v))
+			map_root.add_child(tile)
 
-	# Detail batu pecah / ubin relief di lantai agar tidak polos
 	var stone_mat = SpatialMaterial.new()
-	stone_mat.albedo_color = Color(0.11, 0.13, 0.18)
-	for i in range(28):
+	stone_mat.albedo_color = Color(floor_base.r * 0.7, floor_base.g * 0.7, floor_base.b * 0.7)
+	for i in range(26):
 		var rock = MeshInstance.new()
 		var rm = CubeMesh.new()
 		rm.size = Vector3(rand_range(0.25, 0.65), rand_range(0.06, 0.14), rand_range(0.25, 0.65))
 		rm.material = stone_mat
 		rock.mesh = rm
-		rock.translation = Vector3(rand_range(-11.5, 11.5), 0.04, rand_range(-11.5, 11.5))
+		rock.translation = Vector3(rand_range(-11.0, 11.0), 0.04, rand_range(-11.0, 11.0))
 		rock.rotation_degrees.y = rand_range(0, 360)
-		add_child(rock)
+		map_root.add_child(rock)
 
+	# Dinding Selatan, Kiri, Kanan & Dinding Utara dengan celah Gerbang Tengah (x = 0)
 	for i in range(-3, 4):
-		var w_top = load_model("res://assets/wall.gltf")
-		w_top.translation = Vector3(i * 4.0, 0.0, -14.0)
-		tint_meshes(w_top, dark_wall)
-		add_child(w_top)
 		var w_bot = load_model("res://assets/wall.gltf")
 		w_bot.translation = Vector3(i * 4.0, 0.0, 14.0)
-		tint_meshes(w_bot, dark_wall)
-		add_child(w_bot)
+		tint_meshes(w_bot, wall_col)
+		map_root.add_child(w_bot)
+
 		var w_left = load_model("res://assets/wall.gltf")
 		w_left.translation = Vector3(-14.0, 0.0, i * 4.0)
 		w_left.rotation_degrees.y = 90
-		tint_meshes(w_left, dark_wall)
-		add_child(w_left)
+		tint_meshes(w_left, wall_col)
+		map_root.add_child(w_left)
+
 		var w_right = load_model("res://assets/wall.gltf")
 		w_right.translation = Vector3(14.0, 0.0, i * 4.0)
 		w_right.rotation_degrees.y = 90
-		tint_meshes(w_right, dark_wall)
-		add_child(w_right)
+		tint_meshes(w_right, wall_col)
+		map_root.add_child(w_right)
 
-	# Obor dinding bercahaya hangat di dinding utara
-	for tx in [-6.0, 6.0]:
+		if i != 0:
+			var w_top = load_model("res://assets/wall.gltf")
+			w_top.translation = Vector3(i * 4.0, 0.0, -14.0)
+			tint_meshes(w_top, wall_col)
+			map_root.add_child(w_top)
+
+	# Gerbang Utara (2 Pilar Besar + Barikade Merah / Jalur Cahaya Hijau)
+	for gx in [-2.2, 2.2]:
+		var gp = load_model("res://assets/pillar.gltf")
+		gp.translation = Vector3(gx, 0.0, -14.0)
+		gp.scale = Vector3(1.25, 1.2, 1.25)
+		tint_meshes(gp, wall_col)
+		map_root.add_child(gp)
+
 		var torch = load_model("res://assets/torch_mounted.gltf")
-		torch.translation = Vector3(tx, 2.2, -13.5)
-		add_child(torch)
-		var t_light = OmniLight.new()
-		t_light.translation = Vector3(tx, 2.6, -12.5)
-		t_light.light_color = Color(1.0, 0.58, 0.18)
-		t_light.light_energy = 1.6
-		t_light.omni_range = 8.5
-		add_child(t_light)
+		torch.translation = Vector3(gx * 2.2, 2.2, -13.5)
+		map_root.add_child(torch)
+		var tl = OmniLight.new()
+		tl.translation = Vector3(gx * 2.2, 2.6, -12.5)
+		tl.light_color = torch_col
+		tl.light_energy = 1.7
+		tl.omni_range = 9.0
+		map_root.add_child(tl)
 
-	# Pilar sudut & pilar taktis di dalam arena (dengan collision fisik)
+	gate_barrier = MeshInstance.new()
+	var bm = CubeMesh.new()
+	bm.size = Vector3(3.8, 2.4, 0.3)
+	var bmat = SpatialMaterial.new()
+	bmat.flags_transparent = true
+	bmat.flags_unshaded = true
+	bmat.params_blend_mode = SpatialMaterial.BLEND_MODE_ADD
+	bmat.albedo_color = Color(1.0, 0.15, 0.15, 0.55)
+	bm.material = bmat
+	gate_barrier.mesh = bm
+	gate_barrier.translation = Vector3(0, 1.2, -14.0)
+	map_root.add_child(gate_barrier)
+
+	gate_glow = MeshInstance.new()
+	var gm = PlaneMesh.new()
+	gm.size = Vector2(3.6, 4.0)
+	var gmat = SpatialMaterial.new()
+	gmat.flags_transparent = true
+	gmat.flags_unshaded = true
+	gmat.params_blend_mode = SpatialMaterial.BLEND_MODE_ADD
+	gmat.albedo_color = Color(0.25, 1.0, 0.55, 0.55)
+	gm.material = gmat
+	gate_glow.mesh = gm
+	gate_glow.translation = Vector3(0, 0.05, -14.5)
+	gate_glow.visible = false
+	map_root.add_child(gate_glow)
+
 	var pillar_spots = [
 		Vector3(-12, 0, -12), Vector3(12, 0, -12), Vector3(-12, 0, 12), Vector3(12, 0, 12),
 		Vector3(-5.5, 0, -4.5), Vector3(5.5, 0, -4.5), Vector3(-5.5, 0, 5.5), Vector3(5.5, 0, 5.5)
 	]
+	if biome_idx == 2:
+		pillar_spots = [
+			Vector3(-12, 0, -12), Vector3(12, 0, -12), Vector3(-12, 0, 12), Vector3(12, 0, 12),
+			Vector3(-6.5, 0, 0.0), Vector3(6.5, 0, 0.0), Vector3(0.0, 0, -5.0)
+		]
+	elif biome_idx == 3:
+		pillar_spots = [
+			Vector3(-12, 0, -12), Vector3(12, 0, -12), Vector3(-12, 0, 12), Vector3(12, 0, 12),
+			Vector3(-4.2, 0, -6.0), Vector3(4.2, 0, -6.0), Vector3(-4.2, 0, 0.0), Vector3(4.2, 0, 0.0),
+			Vector3(-4.2, 0, 6.0), Vector3(4.2, 0, 6.0)
+		]
+
 	for c in pillar_spots:
 		var p = load_model("res://assets/pillar.gltf")
 		p.translation = c
-		tint_meshes(p, Color(0.16, 0.18, 0.24))
-		add_child(p)
+		tint_meshes(p, wall_col)
+		map_root.add_child(p)
 		pillars.append(c)
 
 		var p_body = StaticBody.new()
@@ -196,20 +288,24 @@ func build_dungeon_arena():
 		p_col.shape = p_cyl
 		p_col.translation.y = 2.0
 		p_body.add_child(p_col)
-		add_child(p_body)
+		map_root.add_child(p_body)
 
 	chest_node = load_model("res://assets/chest.gltf")
-	chest_node.translation = Vector3(0, 0, -10.5)
+	chest_node.translation = Vector3(0, 0, -9.8)
 	chest_node.scale = Vector3(1.15, 1.15, 1.15)
-	add_child(chest_node)
+	map_root.add_child(chest_node)
 	chest_lid = find_chest_lid(chest_node)
 
 	chest_light = OmniLight.new()
-	chest_light.translation = Vector3(0, 1.8, -10.5)
+	chest_light.translation = Vector3(0, 1.8, -9.8)
 	chest_light.light_color = Color(1.0, 0.75, 0.2)
 	chest_light.light_energy = 0.0
 	chest_light.omni_range = 6.5
-	add_child(chest_light)
+	map_root.add_child(chest_light)
+
+	player.translation = Vector3(0, 0.05, 10.5)
+	player.rotation_degrees.y = 180.0
+	spawn_wave(s_num, biome_idx)
 
 func find_chest_lid(node: Node):
 	for c in node.get_children():
@@ -219,7 +315,6 @@ func find_chest_lid(node: Node):
 		if res != null:
 			return res
 	return null
-
 func make_glow_particles(amount: int, life: float, vel: float, p_size: float) -> CPUParticles:
 	var cp = CPUParticles.new()
 	cp.emitting = false
@@ -246,7 +341,7 @@ func make_glow_particles(amount: int, life: float, vel: float, p_size: float) ->
 
 func setup_player():
 	player = KinematicBody.new()
-	player.translation = Vector3(0, 0.05, 2.0)
+	player.translation = Vector3(0, 0.05, 10.5)
 
 	var torch_light = OmniLight.new()
 	torch_light.translation = Vector3(0, 2.4, 0.5)
@@ -382,28 +477,18 @@ func pose_character(skel: Skeleton, swing: float, mode: int):
 			var q = Quat(Vector3(deg2rad(rot.x), deg2rad(rot.y), deg2rad(rot.z)))
 			skel.set_bone_pose(i, Transform(Basis(q), Vector3.ZERO))
 
-func spawn_wave(w: int):
-	chest_ready = false
-	chest_opened = false
-	chest_anim_t = 0.0
-	chest_light.light_energy = 0.0
-	if chest_lid:
-		chest_lid.rotation_degrees.x = 0.0
-	else:
-		chest_node.scale = Vector3(1.15, 1.15, 1.15)
-
-	var count = 3 + w
+func spawn_wave(s_num: int, biome_idx: int):
+	var count = 3 + s_num
 	for i in range(count):
 		var e_body = KinematicBody.new()
-		var angle = (TAU / count) * i + randf()
-		e_body.translation = Vector3(cos(angle) * 9.0, 0.05, sin(angle) * 9.0)
+		var angle = PI + ((float(i) / max(1, count - 1)) - 0.5) * 2.2
+		e_body.translation = Vector3(sin(angle) * 8.5, 0.05, -2.5 + cos(angle) * 5.0)
 
-		var is_boss = (w % 3 == 0 and i == 0)
+		var is_boss = (s_num % 2 == 0 and i == 0)
 		var is_warlock = (i % 3 == 0 and not is_boss)
 		var model_path = "res://assets/Mage.glb" if is_warlock else "res://assets/Rogue.glb"
 		var e_model = load_model(model_path)
 
-		# Pasang senjata di tangan monster (tongkat sihir untuk Warlock, pedang untuk Goblin/Boss)
 		var w_pivot = Spatial.new()
 		w_pivot.translation = Vector3(-0.55, 0.85, 0.25)
 		var w_mesh = MeshInstance.new()
@@ -427,14 +512,16 @@ func spawn_wave(w: int):
 		e_model.add_child(w_pivot)
 
 		if is_boss:
-			e_model.scale = Vector3(1.45, 1.45, 1.45)
-			tint_meshes(e_model, Color(0.85, 0.15, 0.15), Color(0.6, 0.05, 0.05), 0.35)
+			e_model.scale = Vector3(1.5, 1.5, 1.5)
+			tint_meshes(e_model, Color(0.88, 0.15, 0.15), Color(0.65, 0.05, 0.05), 0.4)
 		elif is_warlock:
 			e_model.scale = Vector3(0.82, 0.82, 0.82)
-			tint_meshes(e_model, Color(0.32, 0.15, 0.45), Color(0.35, 0.1, 0.6), 0.25)
+			var wc = Color(0.32, 0.15, 0.45) if biome_idx != 2 else Color(0.15, 0.45, 0.25)
+			tint_meshes(e_model, wc, Color(0.35, 0.1, 0.6), 0.25)
 		else:
 			e_model.scale = Vector3(0.75, 0.75, 0.75)
-			tint_meshes(e_model, Color(0.22, 0.62, 0.22), Color(0.1, 0.35, 0.05), 0.2)
+			var mc = Color(0.22, 0.62, 0.22) if biome_idx != 3 else Color(0.65, 0.22, 0.15)
+			tint_meshes(e_model, mc, Color(0.1, 0.35, 0.05), 0.2)
 
 		e_body.add_child(e_model)
 		var e_skel = find_skeleton(e_model)
@@ -446,9 +533,9 @@ func spawn_wave(w: int):
 		col.shape = sh
 		col.translation.y = 0.6
 		e_body.add_child(col)
-		add_child(e_body)
+		map_root.add_child(e_body)
 
-		var max_hp = (260 + w * 40) if is_boss else (75 + w * 18)
+		var max_hp = (260 + s_num * 45) if is_boss else (75 + s_num * 18)
 		enemies.append({
 			"node": e_body, "model": e_model, "skel": e_skel, "wpivot": w_pivot,
 			"hp": max_hp, "max_hp": max_hp, "atk_cd": 1.4, "ranged": is_warlock,
@@ -466,6 +553,22 @@ func setup_ui():
 	hud_node.connect("draw", self, "_on_hud_draw")
 	ui_layer.add_child(hud_node)
 
+	stage_banner = Label.new()
+	stage_banner.align = Label.ALIGN_CENTER
+	stage_banner.rect_position = Vector2(0, 120)
+	stage_banner.rect_size = Vector2(270, 30)
+	stage_banner.rect_scale = Vector2(2.0, 2.0)
+	stage_banner.add_color_override("font_color", Color(1.0, 0.88, 0.3))
+	ui_layer.add_child(stage_banner)
+
+	stage_sub = Label.new()
+	stage_sub.align = Label.ALIGN_CENTER
+	stage_sub.rect_position = Vector2(0, 175)
+	stage_sub.rect_size = Vector2(450, 25)
+	stage_sub.rect_scale = Vector2(1.2, 1.2)
+	stage_sub.add_color_override("font_color", Color(0.85, 0.9, 1.0))
+	ui_layer.add_child(stage_sub)
+
 	for i in range(4):
 		var r = Rect2(26 + i * 124, 815, 114, 102)
 		skill_rects.append(r)
@@ -474,11 +577,16 @@ func setup_ui():
 		lbl.align = Label.ALIGN_CENTER
 		lbl.valign = Label.VALIGN_CENTER
 		lbl.rect_position = r.position
-		lbl.rect_size = r.size
 		lbl.rect_scale = Vector2(1.2, 1.2)
 		lbl.rect_size = r.size / 1.2
 		lbl.name = "SkillLbl" + str(i)
 		ui_layer.add_child(lbl)
+
+	fade_rect = ColorRect.new()
+	fade_rect.rect_size = Vector2(540, 960)
+	fade_rect.color = Color(0, 0, 0, 0)
+	fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui_layer.add_child(fade_rect)
 
 func setup_audio():
 	var sfx_names = ["slash", "spin", "nova", "shield", "hit", "hurt"]
@@ -498,14 +606,13 @@ func setup_audio():
 			bgm_stream.loop_mode = AudioStreamSample.LOOP_FORWARD
 			bgm_stream.loop_end = int(22050 * 4.0)
 		bgm_player.stream = bgm_stream
-		bgm_player.volume_db = 10.0
+		bgm_player.volume_db = 0.0
 		add_child(bgm_player)
 		bgm_player.play()
 
 func play_sfx(s_name: String):
 	if sfx_players.has(s_name) and sfx_players[s_name].stream != null:
 		sfx_players[s_name].play()
-
 func _input(event):
 	if event is InputEventScreenTouch:
 		if event.pressed:
@@ -531,6 +638,26 @@ func _input(event):
 			joy_vec = diff.clamped(60.0) / 60.0
 
 func _process(delta):
+	if banner_timer > 0.0:
+		banner_timer -= delta
+		var a = clamp(banner_timer, 0.0, 1.0)
+		stage_banner.modulate.a = a
+		stage_sub.modulate.a = a
+	else:
+		stage_banner.modulate.a = 0.0
+		stage_sub.modulate.a = 0.0
+
+	if transitioning:
+		fade_alpha = min(1.0, fade_alpha + delta * 2.5)
+		fade_rect.color = Color(0, 0, 0, fade_alpha)
+		if fade_alpha >= 1.0:
+			transitioning = false
+			load_stage(stage_num + 1)
+		return
+	elif fade_alpha > 0.0:
+		fade_alpha = max(0.0, fade_alpha - delta * 2.2)
+		fade_rect.color = Color(0, 0, 0, fade_alpha)
+
 	for i in range(4):
 		var lbl = ui_layer.get_node("SkillLbl" + str(i))
 		if skill_cds[i] > 0.0:
@@ -553,13 +680,18 @@ func _process(delta):
 	if is_moving:
 		player.move_and_slide(move_dir * 6.8, Vector3.UP)
 		player.translation.x = clamp(player.translation.x, -12.5, 12.5)
-		player.translation.z = clamp(player.translation.z, -12.5, 12.5)
+		var min_z = -15.5 if (gate_open and abs(player.translation.x) < 1.8) else -12.5
+		player.translation.z = clamp(player.translation.z, min_z, 12.5)
 		if action_timer <= 0.0 or action_type != 1:
 			player.rotation.y = atan2(move_dir.x, move_dir.z)
 		walk_cycle += delta * 14.0
 		player_model.translation.y = abs(sin(walk_cycle)) * 0.12
 	else:
 		player_model.translation.y = 0.0
+
+	if gate_open and player.translation.z <= -14.2 and abs(player.translation.x) < 2.0:
+		transitioning = true
+		return
 
 	if action_timer > 0.0:
 		action_timer -= delta
@@ -664,11 +796,21 @@ func _process(delta):
 			chest_lid.rotation_degrees.x = lerp(chest_lid.rotation_degrees.x, -75.0, delta * 8.0)
 		else:
 			chest_node.scale = Vector3(1.15, 1.15 + sin(min(chest_anim_t * 6.0, PI)) * 0.35, 1.15)
-		if chest_anim_t >= 1.6:
-			wave += 1
-			spawn_wave(wave)
+		if not gate_open and chest_anim_t >= 0.8:
+			gate_open = true
+			gate_barrier.visible = false
+			gate_glow.visible = true
+			stage_banner.text = "GATE UNLOCKED!"
+			stage_sub.text = "Walk North through the gate to next Biome"
+			banner_timer = 3.5
 
 	hud_node.update()
+
+func hit_pillar(pos: Vector3) -> bool:
+	for c in pillars:
+		if Vector2(pos.x, pos.z).distance_to(Vector2(c.x, c.z)) < 0.9:
+			return true
+	return false
 
 func spawn_magic_bolt(pos: Vector3, dir: Vector3, dmg: int):
 	var bolt = MeshInstance.new()
@@ -682,14 +824,8 @@ func spawn_magic_bolt(pos: Vector3, dir: Vector3, dmg: int):
 	sm.material = mat
 	bolt.mesh = sm
 	bolt.translation = pos
-	add_child(bolt)
+	map_root.add_child(bolt)
 	projectiles.append({"node": bolt, "dir": dir, "dmg": dmg, "life": 2.4})
-
-func hit_pillar(pos: Vector3) -> bool:
-	for c in pillars:
-		if Vector2(pos.x, pos.z).distance_to(Vector2(c.x, c.z)) < 0.9:
-			return true
-	return false
 
 func hurt_player(dmg: int):
 	if shield_timer <= 0.0:
@@ -697,9 +833,12 @@ func hurt_player(dmg: int):
 		play_sfx("hurt")
 		spawn_dmg_label(player.translation + Vector3(0, 2.0, 0), "-" + str(dmg), Color(1.0, 0.25, 0.25))
 		if player_hp <= 0:
+			for e in enemies:
+				e["node"].queue_free()
+			enemies.clear()
 			player_hp = player_max_hp
 			bonus_atk = 0
-			wave = 1
+			load_stage(1)
 	else:
 		play_sfx("shield")
 		spawn_dmg_label(player.translation + Vector3(0, 2.0, 0), "BLOCK!", Color(0.35, 0.9, 1.0))
