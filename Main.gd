@@ -41,10 +41,9 @@ func _ready():
 	spawn_wave(wave)
 
 func load_model(path: String) -> Spatial:
-	if ResourceLoader.exists(path):
-		var res = load(path)
-		if res:
-			return res.instance()
+	var res = load(path)
+	if res != null and res is PackedScene:
+		return res.instance()
 	return Spatial.new()
 
 func setup_lighting_and_camera():
@@ -111,13 +110,16 @@ func setup_player():
 	pose_character(player_skel, 0.0, 0)
 
 	sword_pivot = Spatial.new()
-	sword_pivot.translation = Vector3(0.55, 0.85, 0.15)
+	sword_pivot.translation = Vector3(0.55, 0.85, 0.1)
 	var sword = load_model("res://assets/sword_1handed.gltf")
-	sword.scale = Vector3(1.4, 1.4, 1.4)
-	sword.translation = Vector3(0.0, 0.0, 0.45)
-	sword.rotation_degrees = Vector3(85, 0, 0)
-	apply_knight_texture(sword)
-	sword_pivot.add_child(sword)
+	if sword.get_child_count() > 0:
+		sword.scale = Vector3(1.5, 1.5, 1.5)
+		sword.translation = Vector3(0.0, 0.0, 0.5)
+		sword.rotation_degrees = Vector3(85, 0, 0)
+		apply_knight_texture(sword)
+		sword_pivot.add_child(sword)
+	else:
+		sword_pivot.add_child(build_fallback_sword())
 	player.add_child(sword_pivot)
 
 	slash_arc = MeshInstance.new()
@@ -155,7 +157,33 @@ func setup_player():
 	col.translation.y = 0.6
 	player.add_child(col)
 	add_child(player)
-	
+
+func build_fallback_sword() -> Spatial:
+	var root = Spatial.new()
+	var blade = MeshInstance.new()
+	var b_mesh = CubeMesh.new()
+	b_mesh.size = Vector3(0.14, 0.08, 1.35)
+	var b_mat = SpatialMaterial.new()
+	b_mat.albedo_color = Color(0.92, 0.95, 1.0)
+	b_mat.emission_enabled = true
+	b_mat.emission = Color(0.5, 0.7, 1.0)
+	b_mat.emission_energy = 0.45
+	b_mesh.material = b_mat
+	blade.mesh = b_mesh
+	blade.translation = Vector3(0, 0, 0.75)
+	root.add_child(blade)
+
+	var guard = MeshInstance.new()
+	var g_mesh = CubeMesh.new()
+	g_mesh.size = Vector3(0.45, 0.14, 0.14)
+	var g_mat = SpatialMaterial.new()
+	g_mat.albedo_color = Color(1.0, 0.8, 0.15)
+	g_mesh.material = g_mat
+	guard.mesh = g_mesh
+	guard.translation = Vector3(0, 0, 0.15)
+	root.add_child(guard)
+	return root
+
 func apply_knight_texture(node: Node):
 	var tex = load("res://assets/knight_texture.png")
 	if not tex:
