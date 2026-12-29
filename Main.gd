@@ -31,6 +31,8 @@ var skill_max_cds = [0.3, 2.8, 4.5, 6.5]
 var skill_rects = []
 var skill_titles = ["SLASH", "SPIN", "NOVA", "SHIELD"]
 var skill_colors = [Color(0.85, 0.35, 0.2), Color(0.95, 0.65, 0.15), Color(0.55, 0.25, 0.9), Color(0.2, 0.65, 0.95)]
+var sfx_players = {}
+var bgm_player: AudioStreamPlayer
 
 func _ready():
 	randomize()
@@ -38,6 +40,7 @@ func _ready():
 	build_dungeon_arena()
 	setup_player()
 	setup_ui()
+	setup_audio()
 	spawn_wave(wave)
 
 func load_model(path: String) -> Spatial:
@@ -97,7 +100,6 @@ func build_dungeon_arena():
 	var chest = load_model("res://assets/chest.gltf")
 	chest.translation = Vector3(0, 0, -11.5)
 	add_child(chest)
-	
 func setup_player():
 	player = KinematicBody.new()
 	player.translation = Vector3(0, 0.05, 2.0)
@@ -166,18 +168,6 @@ func setup_player():
 	col.translation.y = 0.6
 	player.add_child(col)
 	add_child(player)
-
-
-func apply_sword_style(node: Node):
-	var mat = SpatialMaterial.new()
-	mat.albedo_color = Color(0.25, 0.48, 0.85)
-	mat.metallic = 0.6
-	mat.roughness = 0.35
-	for c in node.get_children():
-		if c is MeshInstance:
-			c.material_override = mat
-		apply_sword_style(c)
-
 
 func find_skeleton(node: Node):
 	if node is Skeleton:
@@ -268,6 +258,33 @@ func setup_ui():
 		lbl.rect_size = r.size / 1.2
 		lbl.name = "SkillLbl" + str(i)
 		ui_layer.add_child(lbl)
+
+func setup_audio():
+	var sfx_names = ["slash", "spin", "nova", "shield", "hit"]
+	for s in sfx_names:
+		var p = AudioStreamPlayer.new()
+		var stream = load("res://assets/sfx/" + s + ".wav")
+		if stream:
+			p.stream = stream
+			p.volume_db = -3.0
+		add_child(p)
+		sfx_players[s] = p
+
+	bgm_player = AudioStreamPlayer.new()
+	var bgm_stream = load("res://assets/sfx/bgm.wav")
+	if bgm_stream:
+		if bgm_stream is AudioStreamSample:
+			bgm_stream.loop_mode = AudioStreamSample.LOOP_FORWARD
+			bgm_stream.loop_end = int(22050 * 4.0)
+		bgm_player.stream = bgm_stream
+		bgm_player.volume_db = -10.0
+		add_child(bgm_player)
+		bgm_player.play()
+
+func play_sfx(s_name: String):
+	if sfx_players.has(s_name) and sfx_players[s_name].stream != null:
+		sfx_players[s_name].play()
+
 func _input(event):
 	if event is InputEventScreenTouch:
 		if event.pressed:
@@ -350,7 +367,6 @@ func _process(delta):
 		sword_pivot.rotation_degrees = Vector3(-25, -15, 0)
 		pose_character(player_skel, walk_cycle if is_moving else 0.0, 0)
 
-
 	camera.translation = player.translation + Vector3(0, 12.5, 9.5)
 	camera.look_at(player.translation + Vector3(0, 0.5, -1.0), Vector3.UP)
 
@@ -399,20 +415,24 @@ func trigger_skill(idx: int):
 	if idx == 0:
 		action_max_time = 0.28
 		action_timer = 0.28
+		play_sfx("slash")
 		face_nearest_enemy()
 		hit_enemies(3.2, 45)
 	elif idx == 1:
 		action_max_time = 0.45
 		action_timer = 0.45
+		play_sfx("spin")
 		hit_enemies(4.6, 85)
 	elif idx == 2:
 		action_max_time = 0.5
 		action_timer = 0.5
+		play_sfx("nova")
 		hit_enemies(7.0, 120)
 	elif idx == 3:
 		action_max_time = 0.4
 		action_timer = 0.4
 		shield_timer = 4.5
+		play_sfx("shield")
 		spawn_dmg_label(player.translation + Vector3(0, 2.2, 0), "SHIELD!", Color(0.3, 0.9, 1.0))
 
 func face_nearest_enemy():
@@ -428,14 +448,18 @@ func face_nearest_enemy():
 		player.rotation.y = atan2(dir.x, dir.z)
 
 func hit_enemies(radius: float, dmg: int):
+	var any_hit = false
 	for i in range(enemies.size() - 1, -1, -1):
 		var e = enemies[i]
 		if e["node"].translation.distance_to(player.translation) <= radius:
+			any_hit = true
 			e["hp"] -= dmg
 			spawn_dmg_label(e["node"].translation + Vector3(0, 2.0, 0), str(dmg), Color(1.0, 0.9, 0.15))
 			if e["hp"] <= 0:
 				e["node"].queue_free()
 				enemies.remove(i)
+	if any_hit:
+		play_sfx("hit")
 
 func spawn_dmg_label(pos: Vector3, text: String, col: Color):
 	var lbl = Label.new()
