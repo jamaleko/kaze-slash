@@ -1014,7 +1014,9 @@ func _process(delta):
 		var pr = projectiles[i]
 		pr["life"] -= delta
 		pr["node"].translation += pr["dir"] * 8.2 * delta
-		if pr["node"].translation.distance_to(player.translation + Vector3(0, 0.9, 0)) < 0.95:
+		var p_pos = Vector2(pr["node"].translation.x, pr["node"].translation.z)
+		var k_pos = Vector2(player.translation.x, player.translation.z)
+		if p_pos.distance_to(k_pos) < 0.85:
 			hurt_player(pr["dmg"])
 			pr["node"].queue_free()
 			projectiles.remove(i)
