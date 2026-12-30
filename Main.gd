@@ -56,7 +56,6 @@ var action_max_time = 0.35
 var action_type = 0
 var walk_cycle = 0.0
 var banner_timer = 0.0
-
 var joy_active = false
 var joy_origin = Vector2.ZERO
 var joy_vec = Vector2.ZERO
@@ -106,16 +105,10 @@ func save_progress():
 	var f = File.new()
 	if f.open(save_path, File.WRITE) == OK:
 		f.store_var({
-			"stage": stage_num,
-			"hp": player_hp,
-			"max_hp": player_max_hp,
-			"atk": bonus_atk,
-			"score": score,
-			"bgm": bgm_enabled,
-			"endless": endless_mode
+			"stage": stage_num, "hp": player_hp, "max_hp": player_max_hp,
+			"atk": bonus_atk, "score": score, "bgm": bgm_enabled, "endless": endless_mode
 		})
 		f.close()
-
 func load_progress() -> Dictionary:
 	var f = File.new()
 	if f.file_exists(save_path) and f.open(save_path, File.READ) == OK:
@@ -211,7 +204,7 @@ func load_stage(s_num: int):
 		b_name = "STAGE " + str(s_num) + " - INFERNAL THRONE"
 
 	stage_banner.text = b_name
-	stage_sub.text = "Defeat all monsters to unlock the Chest"
+	stage_sub.text = "Defeat all monsters, then SLASH the Chest!"
 	banner_timer = 3.2
 
 	var floor_body = StaticBody.new()
@@ -231,7 +224,6 @@ func load_stage(s_num: int):
 			var v = rand_range(-0.03, 0.04)
 			tint_meshes(tile, Color(floor_base.r + v, floor_base.g + v, floor_base.b + v))
 			map_root.add_child(tile)
-
 	var stone_mat = SpatialMaterial.new()
 	stone_mat.albedo_color = Color(floor_base.r * 0.7, floor_base.g * 0.7, floor_base.b * 0.7)
 	for i in range(26):
@@ -284,7 +276,6 @@ func load_stage(s_num: int):
 		tl.light_energy = 1.7
 		tl.omni_range = 9.0
 		map_root.add_child(tl)
-
 	gate_barrier = MeshInstance.new()
 	var bm = CubeMesh.new()
 	bm.size = Vector3(3.8, 2.4, 0.3)
@@ -351,6 +342,16 @@ func load_stage(s_num: int):
 	chest_node.scale = Vector3(1.15, 1.15, 1.15)
 	map_root.add_child(chest_node)
 	chest_lid = find_chest_lid(chest_node)
+
+	var c_body = StaticBody.new()
+	c_body.translation = Vector3(0, 0, -9.8)
+	var c_col = CollisionShape.new()
+	var c_box = BoxShape.new()
+	c_box.extents = Vector3(1.05, 0.9, 0.8)
+	c_col.shape = c_box
+	c_col.translation.y = 0.9
+	c_body.add_child(c_col)
+	map_root.add_child(c_body)
 
 	chest_light = OmniLight.new()
 	chest_light.translation = Vector3(0, 1.8, -9.8)
@@ -434,7 +435,6 @@ func setup_player():
 	if not attached:
 		sword_pivot.translation = Vector3(-0.68, 0.82, 0.18)
 		player_model.add_child(sword_pivot)
-
 	slash_arc = MeshInstance.new()
 	var arc_mesh = CylinderMesh.new()
 	arc_mesh.top_radius = 2.8
@@ -514,10 +514,7 @@ func pose_character(skel: Skeleton, swing: float, mode: int):
 		var bname = skel.get_bone_name(i).to_lower()
 		var rot = Vector3.ZERO
 		if "upperarm.l" in bname:
-			if mode == 2 or mode == 3:
-				rot = Vector3(-130, 0, -25)
-			else:
-				rot = Vector3(sin(swing) * 35, 0, -68)
+			rot = Vector3(-130, 0, -25) if (mode == 2 or mode == 3) else Vector3(sin(swing) * 35, 0, -68)
 		elif "upperarm.r" in bname:
 			if mode == 1:
 				rot = Vector3(lerp(-110, 80, swing), 0, -35)
@@ -532,9 +529,9 @@ func pose_character(skel: Skeleton, swing: float, mode: int):
 		if rot != Vector3.ZERO:
 			var q = Quat(Vector3(deg2rad(rot.x), deg2rad(rot.y), deg2rad(rot.z)))
 			skel.set_bone_pose(i, Transform(Basis(q), Vector3.ZERO))
-
 func spawn_wave(s_num: int, biome_idx: int):
-	var count = 3 + s_num
+	var count = min(14, 3 + s_num)
+	var extra_stage = max(0, s_num - 3)
 	for i in range(count):
 		var e_body = KinematicBody.new()
 		var angle = PI + ((float(i) / max(1, count - 1)) - 0.5) * 2.2
@@ -568,7 +565,7 @@ func spawn_wave(s_num: int, biome_idx: int):
 		e_model.add_child(w_pivot)
 
 		if is_boss:
-			var sc = 1.65 if s_num == 3 else 1.4
+			var sc = 1.65 if s_num >= 3 else 1.4
 			e_model.scale = Vector3(sc, sc, sc)
 			tint_meshes(e_model, Color(0.9, 0.14, 0.14), Color(0.7, 0.05, 0.05), 0.45)
 		elif is_warlock:
@@ -592,42 +589,48 @@ func spawn_wave(s_num: int, biome_idx: int):
 		e_body.add_child(col)
 		map_root.add_child(e_body)
 
-		var max_hp = (320 + s_num * 60) if is_boss else (75 + s_num * 18)
+		var max_hp = (320 + s_num * 80 + extra_stage * 90) if is_boss else (75 + s_num * 22 + extra_stage * 28)
+		var base_dmg = (18 + s_num * 4 + extra_stage * 7) if is_boss else (9 + s_num * 2 + extra_stage * 4)
 		enemies.append({
 			"node": e_body, "model": e_model, "skel": e_skel, "wpivot": w_pivot,
 			"hp": max_hp, "max_hp": max_hp, "atk_cd": 1.4, "ranged": is_warlock,
 			"speed": 2.1 if is_boss else (2.3 if is_warlock else 3.3),
-			"walk": randf() * 5.0, "dmg": 18 if is_boss else 9
+			"walk": randf() * 5.0, "dmg": base_dmg
 		})
-
 func setup_ui():
 	ui_layer = CanvasLayer.new()
 	add_child(ui_layer)
 
+	var vp = get_viewport().size
+	var w = max(540.0, vp.x)
+	var h = max(960.0, vp.y)
+
 	hud_node = Control.new()
-	hud_node.rect_size = Vector2(540, 960)
+	hud_node.rect_size = Vector2(w, h)
 	hud_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_node.connect("draw", self, "_on_hud_draw")
 	ui_layer.add_child(hud_node)
 
 	stage_banner = Label.new()
 	stage_banner.align = Label.ALIGN_CENTER
-	stage_banner.rect_position = Vector2(0, 110)
-	stage_banner.rect_size = Vector2(270, 30)
+	stage_banner.rect_position = Vector2(0, 95)
 	stage_banner.rect_scale = Vector2(2.0, 2.0)
+	stage_banner.rect_size = Vector2(w / 2.0, 30)
 	stage_banner.add_color_override("font_color", Color(1.0, 0.88, 0.3))
 	ui_layer.add_child(stage_banner)
 
 	stage_sub = Label.new()
 	stage_sub.align = Label.ALIGN_CENTER
-	stage_sub.rect_position = Vector2(0, 165)
-	stage_sub.rect_size = Vector2(450, 25)
+	stage_sub.rect_position = Vector2(0, 150)
 	stage_sub.rect_scale = Vector2(1.2, 1.2)
+	stage_sub.rect_size = Vector2(w / 1.2, 25)
 	stage_sub.add_color_override("font_color", Color(0.85, 0.9, 1.0))
 	ui_layer.add_child(stage_sub)
 
+	var btn_y = h - 135.0
+	var gap = (w - 4.0 * 114.0) / 5.0
 	for i in range(4):
-		var r = Rect2(26 + i * 124, 815, 114, 102)
+		var r = Rect2(gap + i * (114.0 + gap), btn_y, 114.0, 102.0)
 		skill_rects.append(r)
 		var lbl = Label.new()
 		lbl.text = skill_titles[i]
@@ -640,22 +643,22 @@ func setup_ui():
 		ui_layer.add_child(lbl)
 
 	fade_rect = ColorRect.new()
-	fade_rect.rect_size = Vector2(540, 960)
+	fade_rect.rect_size = Vector2(w, h)
 	fade_rect.color = Color(0, 0, 0, 0)
 	fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_layer.add_child(fade_rect)
 
-	setup_centered_menus()
+	setup_centered_menus(w, h)
 
-func setup_centered_menus():
+func setup_centered_menus(w: float, h: float):
 	menu_panel = ColorRect.new()
-	menu_panel.rect_size = Vector2(540, 960)
-	menu_panel.color = Color(0.04, 0.05, 0.08, 0.86)
+	menu_panel.rect_size = Vector2(w, h)
+	menu_panel.color = Color(0.04, 0.05, 0.08, 0.88)
 	ui_layer.add_child(menu_panel)
 
 	var vbox = VBoxContainer.new()
-	vbox.rect_position = Vector2(70, 210)
-	vbox.rect_size = Vector2(400, 540)
+	vbox.rect_position = Vector2((w - 400.0) * 0.5, (h - 520.0) * 0.5)
+	vbox.rect_size = Vector2(400, 520)
 	vbox.alignment = BoxContainer.ALIGN_CENTER
 	vbox.add_constant_override("separation", 18)
 	menu_panel.add_child(vbox)
@@ -678,7 +681,7 @@ func setup_centered_menus():
 	btn_primary = make_centered_btn("MULAI PETUALANGAN")
 	btn_primary.connect("pressed", self, "_on_btn_primary")
 	vbox.add_child(btn_primary)
-	
+
 	btn_secondary = make_centered_btn("GAME BARU")
 	btn_secondary.connect("pressed", self, "_on_btn_secondary")
 	vbox.add_child(btn_secondary)
@@ -1028,12 +1031,10 @@ func _process(delta):
 	if enemies.empty() and not chest_ready and not chest_opened:
 		chest_ready = true
 		chest_light.light_energy = 2.8
-		spawn_dmg_label(chest_node.translation + Vector3(0, 2.2, 0), "OPEN CHEST!", Color(1.0, 0.85, 0.2))
+		spawn_dmg_label(chest_node.translation + Vector3(0, 2.2, 0), "SLASH CHEST!", Color(1.0, 0.85, 0.2))
 
 	if chest_ready and not chest_opened:
 		chest_light.light_energy = 2.2 + sin(OS.get_ticks_msec() * 0.008) * 1.0
-		if player.translation.distance_to(chest_node.translation) < 2.4:
-			open_dungeon_chest()
 
 	if chest_opened:
 		chest_anim_t += delta
@@ -1119,8 +1120,13 @@ func trigger_skill(idx: int):
 		action_max_time = 0.28
 		action_timer = 0.28
 		play_sfx("slash")
-		face_nearest_enemy()
-		hit_enemies(3.2, 45 + bonus_atk)
+		if chest_ready and not chest_opened and player.translation.distance_to(chest_node.translation) <= 3.2:
+			var c_dir = chest_node.translation - player.translation
+			player.rotation.y = atan2(c_dir.x, c_dir.z)
+			open_dungeon_chest()
+		else:
+			face_nearest_enemy()
+			hit_enemies(3.2, 45 + bonus_atk)
 	elif idx == 1:
 		action_max_time = 0.45
 		action_timer = 0.45
