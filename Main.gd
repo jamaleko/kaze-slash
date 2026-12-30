@@ -28,6 +28,7 @@ var btn_quit: Button
 var game_state = "TITLE"
 var bgm_enabled = true
 var endless_mode = false
+var manual_quit = false
 var save_path = "user://kazeslash_save.dat"
 
 var map_root: Spatial
@@ -76,6 +77,7 @@ var bgm_player: AudioStreamPlayer
 func _ready():
 	randomize()
 	get_tree().set_auto_accept_quit(false)
+	get_tree().set_quit_on_go_back(false)
 	glow_tex = create_star_glow_texture()
 	setup_lighting_and_camera()
 	setup_player()
@@ -92,7 +94,8 @@ func _notification(what):
 			resume_game()
 	elif what == MainLoop.NOTIFICATION_WM_QUIT_REQUEST:
 		save_progress()
-		get_tree().quit()
+		if manual_quit:
+			get_tree().quit()
 
 func save_progress():
 	if game_state == "GAMEOVER":
@@ -716,7 +719,7 @@ func show_title_screen():
 	btn_bgm.visible = true
 	btn_bgm.text = "BGM: ON" if bgm_enabled else "BGM: OFF"
 	btn_quit.visible = true
-	btn_quit.text = "KELUAR APK"
+	btn_quit.text = "KELUAR GAME"
 
 func open_pause_menu():
 	game_state = "PAUSED"
@@ -732,7 +735,7 @@ func open_pause_menu():
 	btn_bgm.visible = true
 	btn_bgm.text = "BGM: ON" if bgm_enabled else "BGM: OFF"
 	btn_quit.visible = true
-	btn_quit.text = "SIMPAN & KELUAR APK"
+	btn_quit.text = "SIMPAN & KELUAR GAME"
 
 func show_victory_screen():
 	game_state = "VICTORY"
@@ -747,7 +750,7 @@ func show_victory_screen():
 	btn_secondary.text = "LANJUT ENDLESS MODE"
 	btn_bgm.visible = false
 	btn_quit.visible = true
-	btn_quit.text = "KELUAR APK"
+	btn_quit.text = "KELUAR GAME"
 
 func show_gameover_screen():
 	game_state = "GAMEOVER"
@@ -761,7 +764,7 @@ func show_gameover_screen():
 	btn_secondary.visible = false
 	btn_bgm.visible = false
 	btn_quit.visible = true
-	btn_quit.text = "KELUAR APK"
+	btn_quit.text = "KELUAR GAME"
 
 func resume_game():
 	menu_panel.visible = false
@@ -819,6 +822,7 @@ func update_bgm_state():
 			bgm_player.stop()
 
 func _on_btn_quit():
+	manual_quit = true
 	save_progress()
 	get_tree().quit()
 
