@@ -601,9 +601,9 @@ func setup_ui():
 	ui_layer = CanvasLayer.new()
 	add_child(ui_layer)
 
-	var vp = get_viewport().size
-	var w = max(540.0, vp.x)
-	var h = max(960.0, vp.y)
+	var vp = get_viewport().get_visible_rect().size
+	var w = vp.x
+	var h = vp.y
 
 	hud_node = Control.new()
 	hud_node.rect_size = Vector2(w, h)
@@ -613,32 +613,33 @@ func setup_ui():
 
 	stage_banner = Label.new()
 	stage_banner.align = Label.ALIGN_CENTER
-	stage_banner.rect_position = Vector2(0, 95)
-	stage_banner.rect_scale = Vector2(2.0, 2.0)
-	stage_banner.rect_size = Vector2(w / 2.0, 30)
+	stage_banner.rect_position = Vector2(0, 80)
+	stage_banner.rect_scale = Vector2(1.8, 1.8)
+	stage_banner.rect_size = Vector2(w / 1.8, 30)
 	stage_banner.add_color_override("font_color", Color(1.0, 0.88, 0.3))
 	ui_layer.add_child(stage_banner)
 
 	stage_sub = Label.new()
 	stage_sub.align = Label.ALIGN_CENTER
-	stage_sub.rect_position = Vector2(0, 150)
-	stage_sub.rect_scale = Vector2(1.2, 1.2)
-	stage_sub.rect_size = Vector2(w / 1.2, 25)
+	stage_sub.rect_position = Vector2(0, 130)
+	stage_sub.rect_scale = Vector2(1.15, 1.15)
+	stage_sub.rect_size = Vector2(w / 1.15, 25)
 	stage_sub.add_color_override("font_color", Color(0.85, 0.9, 1.0))
 	ui_layer.add_child(stage_sub)
 
-	var btn_y = h - 135.0
-	var gap = (w - 4.0 * 114.0) / 5.0
+	var btn_w = (w - 50.0) / 4.0
+	var btn_h = 98.0
+	var btn_y = h - btn_h - 24.0
 	for i in range(4):
-		var r = Rect2(gap + i * (114.0 + gap), btn_y, 114.0, 102.0)
+		var r = Rect2(10.0 + i * (btn_w + 10.0), btn_y, btn_w, btn_h)
 		skill_rects.append(r)
 		var lbl = Label.new()
 		lbl.text = skill_titles[i]
 		lbl.align = Label.ALIGN_CENTER
 		lbl.valign = Label.VALIGN_CENTER
 		lbl.rect_position = r.position
-		lbl.rect_scale = Vector2(1.2, 1.2)
-		lbl.rect_size = r.size / 1.2
+		lbl.rect_scale = Vector2(1.15, 1.15)
+		lbl.rect_size = r.size / 1.15
 		lbl.name = "SkillLbl" + str(i)
 		ui_layer.add_child(lbl)
 
@@ -656,17 +657,18 @@ func setup_centered_menus(w: float, h: float):
 	menu_panel.color = Color(0.04, 0.05, 0.08, 0.88)
 	ui_layer.add_child(menu_panel)
 
+	var box_w = w - 60.0
 	var vbox = VBoxContainer.new()
-	vbox.rect_position = Vector2((w - 400.0) * 0.5, (h - 520.0) * 0.5)
-	vbox.rect_size = Vector2(400, 520)
+	vbox.rect_position = Vector2(30.0, (h - 460.0) * 0.5)
+	vbox.rect_size = Vector2(box_w, 460.0)
 	vbox.alignment = BoxContainer.ALIGN_CENTER
-	vbox.add_constant_override("separation", 18)
+	vbox.add_constant_override("separation", 16)
 	menu_panel.add_child(vbox)
 
 	menu_title = Label.new()
 	menu_title.align = Label.ALIGN_CENTER
 	menu_title.valign = Label.VALIGN_CENTER
-	menu_title.rect_min_size = Vector2(400, 56)
+	menu_title.rect_min_size = Vector2(box_w, 50)
 	menu_title.add_color_override("font_color", Color(1.0, 0.85, 0.25))
 	vbox.add_child(menu_title)
 
@@ -674,7 +676,7 @@ func setup_centered_menus(w: float, h: float):
 	menu_desc.align = Label.ALIGN_CENTER
 	menu_desc.valign = Label.VALIGN_CENTER
 	menu_desc.autowrap = true
-	menu_desc.rect_min_size = Vector2(400, 70)
+	menu_desc.rect_min_size = Vector2(box_w, 65)
 	menu_desc.add_color_override("font_color", Color(0.88, 0.92, 1.0))
 	vbox.add_child(menu_desc)
 
@@ -690,9 +692,10 @@ func setup_centered_menus(w: float, h: float):
 	btn_bgm.connect("pressed", self, "_on_btn_bgm")
 	vbox.add_child(btn_bgm)
 
-	btn_quit = make_centered_btn("KELUAR GAME")
+	btn_quit = make_centered_btn("KELUAR APK")
 	btn_quit.connect("pressed", self, "_on_btn_quit")
 	vbox.add_child(btn_quit)
+
 
 func make_centered_btn(txt: String) -> Button:
 	var b = Button.new()
