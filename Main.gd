@@ -17,6 +17,19 @@ var stage_banner: Label
 var stage_sub: Label
 var fade_rect: ColorRect
 
+var menu_panel: ColorRect
+var menu_title: Label
+var menu_desc: Label
+var btn_primary: Button
+var btn_secondary: Button
+var btn_bgm: Button
+var btn_quit: Button
+
+var game_state = "TITLE"
+var bgm_enabled = true
+var endless_mode = false
+var save_path = "user://kazeslash_save.dat"
+
 var map_root: Spatial
 var gate_barrier: MeshInstance
 var gate_glow: MeshInstance
@@ -34,6 +47,7 @@ var chest_anim_t = 0.0
 var player_hp = 150
 var player_max_hp = 150
 var bonus_atk = 0
+var score = 0
 var stage_num = 1
 var shield_timer = 0.0
 var action_timer = 0.0
@@ -61,12 +75,52 @@ var bgm_player: AudioStreamPlayer
 
 func _ready():
 	randomize()
+	get_tree().set_auto_accept_quit(false)
 	glow_tex = create_star_glow_texture()
 	setup_lighting_and_camera()
 	setup_player()
 	setup_ui()
 	setup_audio()
 	load_stage(1)
+	show_title_screen()
+
+func _notification(what):
+	if what == MainLoop.NOTIFICATION_WM_GO_BACK_REQUEST:
+		if game_state == "PLAYING":
+			open_pause_menu()
+		elif game_state == "PAUSED":
+			resume_game()
+	elif what == MainLoop.NOTIFICATION_WM_QUIT_REQUEST:
+		save_progress()
+		get_tree().quit()
+
+func save_progress():
+	if game_state == "GAMEOVER":
+		var dir = Directory.new()
+		if dir.file_exists(save_path):
+			dir.remove(save_path)
+		return
+	var f = File.new()
+	if f.open(save_path, File.WRITE) == OK:
+		f.store_var({
+			"stage": stage_num,
+			"hp": player_hp,
+			"max_hp": player_max_hp,
+			"atk": bonus_atk,
+			"score": score,
+			"bgm": bgm_enabled,
+			"endless": endless_mode
+		})
+		f.close()
+
+func load_progress() -> Dictionary:
+	var f = File.new()
+	if f.file_exists(save_path) and f.open(save_path, File.READ) == OK:
+		var data = f.get_var()
+		f.close()
+		if typeof(data) == TYPE_DICTIONARY:
+			return data
+	return {}
 
 func create_star_glow_texture() -> ImageTexture:
 	var size = 64
@@ -125,6 +179,7 @@ func load_stage(s_num: int):
 	chest_opened = false
 	chest_anim_t = 0.0
 	pillars.clear()
+	enemies.clear()
 
 	for pr in projectiles:
 		pr["node"].queue_free()
@@ -153,7 +208,7 @@ func load_stage(s_num: int):
 		b_name = "STAGE " + str(s_num) + " - INFERNAL THRONE"
 
 	stage_banner.text = b_name
-	stage_sub.text = "Defeat all monsters to unlock the Northern Gate"
+	stage_sub.text = "Defeat all monsters to unlock the Chest"
 	banner_timer = 3.2
 
 	var floor_body = StaticBody.new()
@@ -186,7 +241,6 @@ func load_stage(s_num: int):
 		rock.rotation_degrees.y = rand_range(0, 360)
 		map_root.add_child(rock)
 
-	# Dinding Selatan, Kiri, Kanan & Dinding Utara dengan celah Gerbang Tengah (x = 0)
 	for i in range(-3, 4):
 		var w_bot = load_model("res://assets/wall.gltf")
 		w_bot.translation = Vector3(i * 4.0, 0.0, 14.0)
@@ -211,7 +265,6 @@ func load_stage(s_num: int):
 			tint_meshes(w_top, wall_col)
 			map_root.add_child(w_top)
 
-	# Gerbang Utara (2 Pilar Besar + Barikade Merah / Jalur Cahaya Hijau)
 	for gx in [-2.2, 2.2]:
 		var gp = load_model("res://assets/pillar.gltf")
 		gp.translation = Vector3(gx, 0.0, -14.0)
@@ -484,7 +537,7 @@ func spawn_wave(s_num: int, biome_idx: int):
 		var angle = PI + ((float(i) / max(1, count - 1)) - 0.5) * 2.2
 		e_body.translation = Vector3(sin(angle) * 8.5, 0.05, -2.5 + cos(angle) * 5.0)
 
-		var is_boss = (s_num % 2 == 0 and i == 0)
+		var is_boss = (s_num >= 2 and i == 0)
 		var is_warlock = (i % 3 == 0 and not is_boss)
 		var model_path = "res://assets/Mage.glb" if is_warlock else "res://assets/Rogue.glb"
 		var e_model = load_model(model_path)
@@ -512,8 +565,9 @@ func spawn_wave(s_num: int, biome_idx: int):
 		e_model.add_child(w_pivot)
 
 		if is_boss:
-			e_model.scale = Vector3(1.5, 1.5, 1.5)
-			tint_meshes(e_model, Color(0.88, 0.15, 0.15), Color(0.65, 0.05, 0.05), 0.4)
+			var sc = 1.65 if s_num == 3 else 1.4
+			e_model.scale = Vector3(sc, sc, sc)
+			tint_meshes(e_model, Color(0.9, 0.14, 0.14), Color(0.7, 0.05, 0.05), 0.45)
 		elif is_warlock:
 			e_model.scale = Vector3(0.82, 0.82, 0.82)
 			var wc = Color(0.32, 0.15, 0.45) if biome_idx != 2 else Color(0.15, 0.45, 0.25)
@@ -535,7 +589,7 @@ func spawn_wave(s_num: int, biome_idx: int):
 		e_body.add_child(col)
 		map_root.add_child(e_body)
 
-		var max_hp = (260 + s_num * 45) if is_boss else (75 + s_num * 18)
+		var max_hp = (320 + s_num * 60) if is_boss else (75 + s_num * 18)
 		enemies.append({
 			"node": e_body, "model": e_model, "skel": e_skel, "wpivot": w_pivot,
 			"hp": max_hp, "max_hp": max_hp, "atk_cd": 1.4, "ranged": is_warlock,
@@ -555,7 +609,7 @@ func setup_ui():
 
 	stage_banner = Label.new()
 	stage_banner.align = Label.ALIGN_CENTER
-	stage_banner.rect_position = Vector2(0, 120)
+	stage_banner.rect_position = Vector2(0, 110)
 	stage_banner.rect_size = Vector2(270, 30)
 	stage_banner.rect_scale = Vector2(2.0, 2.0)
 	stage_banner.add_color_override("font_color", Color(1.0, 0.88, 0.3))
@@ -563,7 +617,7 @@ func setup_ui():
 
 	stage_sub = Label.new()
 	stage_sub.align = Label.ALIGN_CENTER
-	stage_sub.rect_position = Vector2(0, 175)
+	stage_sub.rect_position = Vector2(0, 165)
 	stage_sub.rect_size = Vector2(450, 25)
 	stage_sub.rect_scale = Vector2(1.2, 1.2)
 	stage_sub.add_color_override("font_color", Color(0.85, 0.9, 1.0))
@@ -588,6 +642,186 @@ func setup_ui():
 	fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_layer.add_child(fade_rect)
 
+	setup_centered_menus()
+
+func setup_centered_menus():
+	menu_panel = ColorRect.new()
+	menu_panel.rect_size = Vector2(540, 960)
+	menu_panel.color = Color(0.04, 0.05, 0.08, 0.86)
+	ui_layer.add_child(menu_panel)
+
+	var vbox = VBoxContainer.new()
+	vbox.rect_position = Vector2(70, 210)
+	vbox.rect_size = Vector2(400, 540)
+	vbox.alignment = BoxContainer.ALIGN_CENTER
+	vbox.add_constant_override("separation", 18)
+	menu_panel.add_child(vbox)
+
+	menu_title = Label.new()
+	menu_title.align = Label.ALIGN_CENTER
+	menu_title.valign = Label.VALIGN_CENTER
+	menu_title.rect_min_size = Vector2(400, 56)
+	menu_title.add_color_override("font_color", Color(1.0, 0.85, 0.25))
+	vbox.add_child(menu_title)
+
+	menu_desc = Label.new()
+	menu_desc.align = Label.ALIGN_CENTER
+	menu_desc.valign = Label.VALIGN_CENTER
+	menu_desc.autowrap = true
+	menu_desc.rect_min_size = Vector2(400, 70)
+	menu_desc.add_color_override("font_color", Color(0.88, 0.92, 1.0))
+	vbox.add_child(menu_desc)
+
+	btn_primary = make_centered_btn("MULAI PETUALANGAN")
+	btn_primary.connect("pressed", self, "_on_btn_primary")
+	vbox.add_child(btn_primary)
+	
+	btn_secondary = make_centered_btn("GAME BARU")
+	btn_secondary.connect("pressed", self, "_on_btn_secondary")
+	vbox.add_child(btn_secondary)
+
+	btn_bgm = make_centered_btn("BGM: ON")
+	btn_bgm.connect("pressed", self, "_on_btn_bgm")
+	vbox.add_child(btn_bgm)
+
+	btn_quit = make_centered_btn("KELUAR GAME")
+	btn_quit.connect("pressed", self, "_on_btn_quit")
+	vbox.add_child(btn_quit)
+
+func make_centered_btn(txt: String) -> Button:
+	var b = Button.new()
+	b.text = txt
+	b.align = Button.ALIGN_CENTER
+	b.focus_mode = Control.FOCUS_NONE
+	b.rect_min_size = Vector2(360, 64)
+	return b
+func show_title_screen():
+	game_state = "TITLE"
+	joy_active = false
+	joy_touch_idx = -1
+	menu_panel.visible = true
+	var saved = load_progress()
+	if saved.has("bgm"):
+		bgm_enabled = saved["bgm"]
+		update_bgm_state()
+	menu_title.text = "KAZE SLASH"
+	menu_desc.text = "3D DARK DUNGEON HACK & SLASH\nTaklukkan 3 Wilayah & Kalahkan Demon Lord!"
+	if saved.has("stage") and saved["stage"] >= 1:
+		btn_primary.text = "LANJUTKAN (STAGE " + str(saved["stage"]) + ")"
+		btn_secondary.visible = true
+		btn_secondary.text = "MULAI BARU"
+	else:
+		btn_primary.text = "MULAI PETUALANGAN"
+		btn_secondary.visible = false
+	btn_bgm.visible = true
+	btn_bgm.text = "BGM: ON" if bgm_enabled else "BGM: OFF"
+	btn_quit.visible = true
+	btn_quit.text = "KELUAR APK"
+
+func open_pause_menu():
+	game_state = "PAUSED"
+	joy_active = false
+	joy_touch_idx = -1
+	save_progress()
+	menu_panel.visible = true
+	menu_title.text = "GAME PAUSED"
+	menu_desc.text = "Stage " + str(stage_num) + "  |  Skor: " + str(score) + "\nProgres otomatis tersimpan."
+	btn_primary.text = "LANJUTKAN MAIN"
+	btn_secondary.visible = true
+	btn_secondary.text = "ULANG DARI STAGE 1"
+	btn_bgm.visible = true
+	btn_bgm.text = "BGM: ON" if bgm_enabled else "BGM: OFF"
+	btn_quit.visible = true
+	btn_quit.text = "SIMPAN & KELUAR APK"
+
+func show_victory_screen():
+	game_state = "VICTORY"
+	joy_active = false
+	joy_touch_idx = -1
+	save_progress()
+	menu_panel.visible = true
+	menu_title.text = "VICTORY - TAMAT!"
+	menu_desc.text = "Selamat! Anda menaklukkan Infernal Throne!\nTotal Skor: " + str(score)
+	btn_primary.text = "MAIN ULANG (STAGE 1)"
+	btn_secondary.visible = true
+	btn_secondary.text = "LANJUT ENDLESS MODE"
+	btn_bgm.visible = false
+	btn_quit.visible = true
+	btn_quit.text = "KELUAR APK"
+
+func show_gameover_screen():
+	game_state = "GAMEOVER"
+	joy_active = false
+	joy_touch_idx = -1
+	save_progress()
+	menu_panel.visible = true
+	menu_title.text = "YOU DIED"
+	menu_desc.text = "Gugur di Stage " + str(stage_num) + "\nTotal Skor: " + str(score)
+	btn_primary.text = "COBA LAGI (STAGE 1)"
+	btn_secondary.visible = false
+	btn_bgm.visible = false
+	btn_quit.visible = true
+	btn_quit.text = "KELUAR APK"
+
+func resume_game():
+	menu_panel.visible = false
+	game_state = "PLAYING"
+
+func start_fresh_campaign():
+	player_max_hp = 150
+	player_hp = 150
+	bonus_atk = 0
+	score = 0
+	endless_mode = false
+	load_stage(1)
+	save_progress()
+	resume_game()
+
+func _on_btn_primary():
+	if game_state == "TITLE":
+		var saved = load_progress()
+		if saved.has("stage") and saved["stage"] >= 1:
+			player_max_hp = saved.get("max_hp", 150)
+			player_hp = max(50, saved.get("hp", 150))
+			bonus_atk = saved.get("atk", 0)
+			score = saved.get("score", 0)
+			endless_mode = saved.get("endless", false)
+			load_stage(saved["stage"])
+			resume_game()
+		else:
+			start_fresh_campaign()
+	elif game_state == "PAUSED":
+		resume_game()
+	elif game_state == "VICTORY" or game_state == "GAMEOVER":
+		start_fresh_campaign()
+
+func _on_btn_secondary():
+	if game_state == "TITLE" or game_state == "PAUSED":
+		start_fresh_campaign()
+	elif game_state == "VICTORY":
+		endless_mode = true
+		load_stage(4)
+		save_progress()
+		resume_game()
+
+func _on_btn_bgm():
+	bgm_enabled = not bgm_enabled
+	update_bgm_state()
+	btn_bgm.text = "BGM: ON" if bgm_enabled else "BGM: OFF"
+	save_progress()
+
+func update_bgm_state():
+	if bgm_player:
+		if bgm_enabled:
+			if not bgm_player.playing:
+				bgm_player.play()
+		else:
+			bgm_player.stop()
+
+func _on_btn_quit():
+	save_progress()
+	get_tree().quit()
+
 func setup_audio():
 	var sfx_names = ["slash", "spin", "nova", "shield", "hit", "hurt"]
 	for s in sfx_names:
@@ -606,14 +840,18 @@ func setup_audio():
 			bgm_stream.loop_mode = AudioStreamSample.LOOP_FORWARD
 			bgm_stream.loop_end = int(22050 * 4.0)
 		bgm_player.stream = bgm_stream
-		bgm_player.volume_db = 0.0
+		bgm_player.volume_db = 10.0
 		add_child(bgm_player)
-		bgm_player.play()
+		if bgm_enabled:
+			bgm_player.play()
 
 func play_sfx(s_name: String):
 	if sfx_players.has(s_name) and sfx_players[s_name].stream != null:
 		sfx_players[s_name].play()
+
 func _input(event):
+	if game_state != "PLAYING":
+		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			var hit_skill = false
@@ -638,6 +876,11 @@ func _input(event):
 			joy_vec = diff.clamped(60.0) / 60.0
 
 func _process(delta):
+	camera.translation = player.translation + Vector3(0, 12.5, 9.5)
+	camera.look_at(player.translation + Vector3(0, 0.5, -1.0), Vector3.UP)
+	if game_state != "PLAYING":
+		return
+
 	if banner_timer > 0.0:
 		banner_timer -= delta
 		var a = clamp(banner_timer, 0.0, 1.0)
@@ -653,6 +896,7 @@ func _process(delta):
 		if fade_alpha >= 1.0:
 			transitioning = false
 			load_stage(stage_num + 1)
+			save_progress()
 		return
 	elif fade_alpha > 0.0:
 		fade_alpha = max(0.0, fade_alpha - delta * 2.2)
@@ -731,9 +975,6 @@ func _process(delta):
 		sword_pivot.rotation_degrees = Vector3(-25, -15, 0)
 		pose_character(player_skel, walk_cycle if is_moving else 0.0, 0)
 
-	camera.translation = player.translation + Vector3(0, 12.5, 9.5)
-	camera.look_at(player.translation + Vector3(0, 0.5, -1.0), Vector3.UP)
-
 	for e in enemies:
 		var to_p = player.translation - e["node"].translation
 		to_p.y = 0
@@ -796,7 +1037,10 @@ func _process(delta):
 			chest_lid.rotation_degrees.x = lerp(chest_lid.rotation_degrees.x, -75.0, delta * 8.0)
 		else:
 			chest_node.scale = Vector3(1.15, 1.15 + sin(min(chest_anim_t * 6.0, PI)) * 0.35, 1.15)
-		if not gate_open and chest_anim_t >= 0.8:
+		if stage_num == 3 and not endless_mode and chest_anim_t >= 1.3:
+			show_victory_screen()
+			return
+		elif not gate_open and chest_anim_t >= 0.8:
 			gate_open = true
 			gate_barrier.visible = false
 			gate_glow.visible = true
@@ -833,12 +1077,7 @@ func hurt_player(dmg: int):
 		play_sfx("hurt")
 		spawn_dmg_label(player.translation + Vector3(0, 2.0, 0), "-" + str(dmg), Color(1.0, 0.25, 0.25))
 		if player_hp <= 0:
-			for e in enemies:
-				e["node"].queue_free()
-			enemies.clear()
-			player_hp = player_max_hp
-			bonus_atk = 0
-			load_stage(1)
+			show_gameover_screen()
 	else:
 		play_sfx("shield")
 		spawn_dmg_label(player.translation + Vector3(0, 2.0, 0), "BLOCK!", Color(0.35, 0.9, 1.0))
@@ -847,6 +1086,7 @@ func open_dungeon_chest():
 	chest_opened = true
 	chest_ready = false
 	chest_anim_t = 0.0
+	score += 100
 	play_sfx("shield")
 	hit_particles.translation = chest_node.translation + Vector3(0, 1.2, 0)
 	hit_particles.color = Color(1.0, 0.85, 0.15)
@@ -864,6 +1104,7 @@ func open_dungeon_chest():
 	else:
 		player_hp = player_max_hp
 		spawn_dmg_label(chest_node.translation + Vector3(0, 2.4, 0), "FULL HEAL!", Color(0.35, 0.9, 1.0))
+	save_progress()
 
 func trigger_skill(idx: int):
 	if skill_cds[idx] > 0.0:
@@ -922,6 +1163,7 @@ func hit_enemies(radius: float, dmg: int):
 			e["hp"] -= dmg
 			spawn_dmg_label(e["node"].translation + Vector3(0, 2.0, 0), str(dmg), Color(1.0, 0.9, 0.15))
 			if e["hp"] <= 0:
+				score += 25
 				e["node"].queue_free()
 				enemies.remove(i)
 	if any_hit:
