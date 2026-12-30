@@ -324,7 +324,6 @@ func load_stage(s_num: int):
 		p.translation = c
 		tint_meshes(p, wall_col)
 		map_root.add_child(p)
-		pillars.append(c)
 
 		var p_body = StaticBody.new()
 		p_body.translation = c
@@ -336,6 +335,8 @@ func load_stage(s_num: int):
 		p_col.translation.y = 2.0
 		p_body.add_child(p_col)
 		map_root.add_child(p_body)
+
+		pillars.append({"pos": c, "node": p, "body": p_body, "hp": 3})
 
 	chest_node = load_model("res://assets/chest.gltf")
 	chest_node.translation = Vector3(0, 0, -9.8)
@@ -1061,8 +1062,21 @@ func _process(delta):
 	hud_node.update()
 
 func hit_pillar(pos: Vector3) -> bool:
-	for c in pillars:
-		if Vector2(pos.x, pos.z).distance_to(Vector2(c.x, c.z)) < 0.9:
+	for i in range(pillars.size() - 1, -1, -1):
+		var pil = pillars[i]
+		if Vector2(pos.x, pos.z).distance_to(Vector2(pil["pos"].x, pil["pos"].z)) < 0.95:
+			pil["hp"] -= 1
+			hit_particles.translation = pil["pos"] + Vector3(0, 1.2, 0)
+			hit_particles.color = Color(0.85, 0.35, 1.0)
+			hit_particles.restart()
+			play_sfx("hit")
+			if pil["hp"] <= 0:
+				spawn_dmg_label(pil["pos"] + Vector3(0, 2.0, 0), "DESTROYED!", Color(1.0, 0.55, 0.2))
+				pil["node"].queue_free()
+				pil["body"].queue_free()
+				pillars.remove(i)
+			else:
+				spawn_dmg_label(pil["pos"] + Vector3(0, 2.0, 0), "CRACK! (" + str(pil["hp"]) + ")", Color(0.8, 0.6, 1.0))
 			return true
 	return false
 
